@@ -1,0 +1,41 @@
+import { NextResponse } from "next/server";
+import { ZodType } from "zod";
+
+export class HttpError extends Error {
+  constructor(public status: number, msg: string) {
+    super(msg);
+  }
+}
+
+export function handler<A extends unknown[]>(fn: (...a: A) => Promise<Response>) {
+  return async (...a: A): Promise<Response> => {
+    try {
+      return await fn(...a);
+    } catch (e) {
+      const err = e as { status?: number; code?: number; name?: string };
+      if (e instanceof HttpError) return NextResponse.json({ error: e.message }, { status: e.status });
+      if (err.code === 11000) return NextResponse.json({ error: "Email already registered" }, { status: 409 });
+      if (err.name === "CastError") return NextResponse.json({ error: "Not found" }, { status: 404 });
+      console.error(e);
+      return NextResponse.json({ error: "Server error" }, { status: 500 });
+    }
+  };
+}
+
+export async function body<T>(req: Request, schema: ZodType<T>): Promise<T> {
+  let j: unknown;
+  try {
+    j = await req.json();
+  } catch {
+    throw new HttpError(400, "Invalid request");
+  }
+  const r = schema.safeParse(j);
+  if (!r.success) {
+    const i = r.error.issues[0];
+    const where = i.path.length ? `${i.path.join(".")}: ` : "";
+    throw new HttpError(400, where + i.message);
+  }
+  return r.data;
+}
+
+export const ok = (d: unknown = { ok: true }) => NextResponse.json(d);

@@ -1,0 +1,20 @@
+import { db } from "../../../lib/db";
+import { Company } from "../../../lib/models";
+import { handler, body, ok, HttpError } from "../../../lib/api";
+import { companyZ } from "../../../lib/validate";
+import { requireUser } from "../../../lib/auth";
+
+export const GET = handler(async () => {
+  const u = await requireUser("hr");
+  await db();
+  return ok(await Company.findById(u.cid));
+});
+
+export const PUT = handler(async (req: Request) => {
+  const u = await requireUser("hr");
+  const d = await body(req, companyZ);
+  await db();
+  const c = await Company.findByIdAndUpdate(u.cid, d, { new: true });
+  if (!c) throw new HttpError(404, "Company not found");
+  return ok(c);
+});

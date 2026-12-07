@@ -1,0 +1,162 @@
+import { z } from "zod";
+import { db } from "../../../../lib/db";
+import { Company, Payslip, User } from "../../../../lib/models";
+import { handler, body, ok, HttpError } from "../../../../lib/api";
+import { monthZ } from "../../../../lib/validate";
+import { requireUser } from "../../../../lib/auth";
+import { bool, normDate, num, str } from "../../../../lib/import";
+import { compute, daysInMonth, nextMonthDate } from "../../../../lib/payroll";
+
+const bodyZ = z.object({
+  m: monthZ,
+  dryRun: z.boolean().default(false),
+  rows: z.array(z.record(z.string(), z.unknown())).min(1).max(300),
+});
+
+type Res = {
+  row: number;
+  status: "created" | "updated" | "error";
+  msg?: string;
+};
+const AMT = ["wd", "lop", "cl", "ml", "adv", "ptax"] as const;
+
+// Import attendance / advance / pay dates / credited / PF status for one month.
+// Blank cell = keep existing value (or default for a new payslip: 0, company dates, not credited).
+export const POST = handler(async (req: Request) => {
+  const u = await requireUser("hr");
+  const { m, dryRun, rows } = await body(req, bodyZ);
+  await db();
+  const co = await Company.findById(u.cid);
+  if (!co) throw new HttpError(404, "Company not found");
+
+  const emps = await User.find({ cid: u.cid, role: "emp", exited: false });
+  const byEid = new Map(
+    emps.filter((e) => e.eid).map((e) => [String(e.eid).toLowerCase(), e]),
+  );
+  const byEmail = new Map(emps.map((e) => [e.email as string, e]));
+  const slipOf = new Map(
+    (await Payslip.find({ cid: u.cid, m })).map((s) => [String(s.uid), s]),
+  );
+
+  const out: Res[] = [];
+  const seen = new Set<string>();
+  const toCreate: Record<string, unknown>[] = [];
+  const toSave: InstanceType<typeof Payslip>[] = [];
+
+  rows.forEach((r, i) => {
+    const row = Number(r._row) || i + 1;
+    const fail = (msg: string) => out.push({ row, status: "error", msg });
+
+    const eidv = str(r, "eid").toLowerCase();
+    const emv = str(r, "email").toLowerCase();
+    const emp = (eidv && byEid.get(eidv)) || (emv && byEmail.get(emv)) || null;
+    if (!emp)
+      return fail(
+        "employee not found (check Employee ID / email, and that they are not exited)",
+      );
+    const key = String(emp._id);
+    if (seen.has(key)) return fail("this employee appears twice in the file");
+    seen.add(key);
+
+    const p: Record<string, number | string | boolean> = {};
+    const errs: string[] = [];
+    for (const k of AMT) {
+      const n = num(str(r, k));
+      if (n === null) errs.push(`${k} must be a number`);
+      else if (n !== undefined) p[k] = n;
+    }
+    if (
+      p.wd !== undefined &&
+      (!Number.isInteger(p.wd) || (p.wd as number) < 1 || (p.wd as number) > 31)
+    )
+      errs.push("working days must be 1-31");
+    for (const k of ["payDate", "pfDate"]) {
+      const d = normDate(str(r, k));
+      if (d === null) errs.push(`${k}: use DD/MM/YYYY or YYYY-MM-DD`);
+      else if (d) p[k] = d;
+    }
+    for (const k of ["paid", "pfDone"]) {
+      const b = bool(str(r, k));
+      if (b === null) errs.push(`${k} must be Yes/No`);
+      else if (b !== undefined) p[k] = b;
+    }
+    if (errs.length) return fail(errs.join("; "));
+
+    const s = slipOf.get(key);
+    if (s) {
+      const changed = AMT.some(
+        (k) => p[k] !== undefined && p[k] !== (s[k] ?? 0),
+      );
+      if (s.pub && changed)
+        return fail(
+          "payslip is published: unpublish it before changing attendance/advance/tax",
+        );
+      const merged = {
+        wd: s.wd,
+        lop: s.lop || 0,
+        cl: s.cl || 0,
+        ml: s.ml || 0,
+        adv: s.adv || 0,
+        ptax: s.ptax || 0,
+        ...p,
+      } as Record<string, number>;
+      if (merged.lop + merged.cl + merged.ml > merged.wd)
+        return fail("leave + LOP days exceed working days");
+      Object.assign(s, p);
+      if (changed)
+        Object.assign(
+          s,
+          compute(
+            emp,
+            merged.wd,
+            merged.lop,
+            merged.adv,
+            merged.ptax,
+            co.pfCeiling,
+          ),
+        );
+      toSave.push(s);
+      out.push({ row, status: "updated" });
+    } else {
+      if (!(emp.basic > 0))
+        return fail(
+          "no salary structure (Basic) for this employee: import/edit employee first",
+        );
+      const v = {
+        wd: daysInMonth(m),
+        lop: 0,
+        cl: 0,
+        ml: 0,
+        adv: 0,
+        ptax: 0,
+        ...p,
+      } as Record<string, number>;
+      if (v.lop + v.cl + v.ml > v.wd)
+        return fail("leave + LOP days exceed working days");
+      toCreate.push({
+        uid: emp._id,
+        cid: u.cid,
+        m,
+        wd: v.wd,
+        lop: v.lop,
+        cl: v.cl,
+        ml: v.ml,
+        adv: v.adv,
+        ptax: v.ptax,
+        ...compute(emp, v.wd, v.lop, v.adv, v.ptax, co.pfCeiling),
+        payDate: (p.payDate as string) ?? nextMonthDate(m, co.salaryDay),
+        paid: (p.paid as boolean) ?? false,
+        pfDate: (p.pfDate as string) ?? nextMonthDate(m, co.pfDay),
+        pfDone: (p.pfDone as boolean) ?? false,
+        pub: false,
+      });
+      out.push({ row, status: "created" });
+    }
+  });
+
+  if (!dryRun) {
+    for (const s of toSave) await s.save();
+    if (toCreate.length) await Payslip.insertMany(toCreate, { ordered: false });
+  }
+  return ok({ results: out.sort((a, b) => a.row - b.row) });
+});

@@ -1,0 +1,127 @@
+import { z } from "zod";
+
+export const RE = {
+  gstin: /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/,
+  pan: /^[A-Z]{5}\d{4}[A-Z]$/,
+  tan: /^[A-Z]{4}\d{5}[A-Z]$/,
+  cin: /^[LU]\d{5}[A-Z]{2}\d{4}[A-Z]{3}\d{6}$/,
+  ifsc: /^[A-Z]{4}0[A-Z0-9]{6}$/,
+  pin: /^[1-9]\d{5}$/,
+  uan: /^\d{12}$/,
+  phone: /^[6-9]\d{9}$/,
+};
+
+const up = (re: RegExp, msg: string) =>
+  z
+    .string()
+    .trim()
+    .transform((s) => s.toUpperCase())
+    .refine((s) => !s || re.test(s), msg)
+    .default("");
+const txt = (n: number) => z.string().trim().max(n).default("");
+const plain = (re: RegExp, msg: string) =>
+  z
+    .string()
+    .trim()
+    .refine((s) => !s || re.test(s), msg)
+    .default("");
+
+export const emailZ = z
+  .string()
+  .trim()
+  .toLowerCase()
+  .pipe(z.email("Invalid email"));
+export const pwZ = z
+  .string()
+  .min(8, "Password must be at least 8 characters")
+  .regex(/[A-Za-z]/, "Password needs a letter")
+  .regex(/\d/, "Password needs a number");
+export const monthZ = z
+  .string()
+  .regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Invalid month");
+const dateZ = z
+  .string()
+  .regex(/^(\d{4}-\d{2}-\d{2})?$/, "Date must be YYYY-MM-DD");
+
+export const companyZ = z.object({
+  name: z.string().trim().min(2, "Company name is required").max(120),
+  cin: up(RE.cin, "Invalid CIN"),
+  gstin: up(RE.gstin, "Invalid GSTIN"),
+  pan: up(RE.pan, "Invalid company PAN"),
+  tan: up(RE.tan, "Invalid TAN"),
+  pfRegNo: txt(30),
+  esicRegNo: txt(30),
+  address: txt(200),
+  state: txt(40),
+  pincode: plain(RE.pin, "Invalid PIN code"),
+  phone: txt(15),
+  salaryDay: z.coerce.number().int().min(1).max(31).default(5),
+  pfDay: z.coerce.number().int().min(1).max(31).default(15),
+  pfCeiling: z.boolean().default(true),
+});
+
+export const signupZ = companyZ.extend({
+  hrName: z.string().trim().min(2, "Your name is required").max(80),
+  email: emailZ,
+  password: pwZ,
+});
+
+export const empZ = z.object({
+  name: z.string().trim().min(2, "Employee name is required").max(80),
+  email: emailZ,
+  eid: z.string().trim().min(1, "Employee ID is required").max(20),
+  desig: txt(60),
+  dept: txt(60),
+  doj: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date of joining is required"),
+  phone: plain(RE.phone, "Invalid mobile number"),
+  pan: up(RE.pan, "Invalid PAN"),
+  aadhaar4: plain(/^\d{4}$/, "Aadhaar: enter last 4 digits only"),
+  uan: plain(RE.uan, "UAN must be 12 digits"),
+  pfNo: txt(30),
+  esicNo: txt(20),
+  bank: txt(60),
+  acc: plain(/^\d{9,18}$/, "Account number must be 9-18 digits"),
+  ifsc: up(RE.ifsc, "Invalid IFSC"),
+  basic: z.coerce.number().min(0).max(10000000).default(0),
+  hra: z.coerce.number().min(0).max(10000000).default(0),
+  ta: z.coerce.number().min(0).max(10000000).default(0),
+  sp: z.coerce.number().min(0).max(10000000).default(0),
+  pf: z.boolean().default(true),
+  esic: z.boolean().default(false),
+  photo: z
+    .string()
+    .max(15000)
+    .refine(
+      (s) => !s || s.startsWith("data:image/jpeg;base64,"),
+      "Invalid photo",
+    )
+    .default(""),
+  exited: z.boolean().optional(),
+});
+
+const n = (max = 100000000) => z.number().min(0).max(max);
+export const slipPatchZ = z
+  .object({
+    wd: z.number().int().min(1).max(31),
+    lop: n(31),
+    cl: n(31),
+    ml: n(31),
+    adv: n(),
+    ptax: n(),
+    payDate: dateZ,
+    pfDate: dateZ,
+    paid: z.boolean(),
+    pfDone: z.boolean(),
+    pub: z.boolean(),
+    recalc: z.boolean(),
+  })
+  .partial();
+
+export const bulkZ = z.object({
+  m: monthZ,
+  pub: z.boolean().optional(),
+  paid: z.boolean().optional(),
+  pfDone: z.boolean().optional(),
+  payDate: dateZ.optional(),
+  pfDate: dateZ.optional(),
+});
