@@ -1,168 +1,84 @@
 "use client";
-import { useEffect, useState } from "react";
-import { api } from "../../lib/client";
-import { Card, Msg } from "../../components/ui";
-import { fmtDate, money, monthName } from "../../lib/fmt";
+import Link from "next/link";
+import { useMemo } from "react";
+import { Avatar, Badge, Card, Empty, Msg, PageHeader, Stat, btnCls } from "../../components/ui";
+import { TrendChart } from "../../components/charts";
+import { Icon } from "../../components/icons";
+import { fmtDate, fyLabel, fyStart, inr, monthName, shortMonth } from "../../lib/fmt";
+import { useMe, type Any } from "../../lib/useMe";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Any = any;
+export default function Overview() {
+  const { d, err } = useMe();
+  const slips: Any[] = d?.slips ?? [];
+  const latest = slips[0];
+  const ytd = useMemo(() => {
+    if (!latest) return { net: 0, gross: 0 };
+    const fy = slips.filter((s) => s.m >= fyStart(latest.m) && s.m <= latest.m);
+    return { net: fy.reduce((a, s) => a + (s.net || 0), 0), gross: fy.reduce((a, s) => a + (s.gross || 0), 0) };
+  }, [slips, latest]);
 
-export default function Me() {
-  const [d, setD] = useState<Any>(null);
-  const [err, setErr] = useState("");
-  useEffect(() => {
-    api("/api/me")
-      .then(setD)
-      .catch((e) => setErr(e.message));
-  }, []);
-  if (!d) return <Msg err={err} />;
-  const { user: u, company, slips } = d;
-  const last = slips[0];
-
-  const kv = (k: string, v?: string | number) => (
-    <div>
-      <div className="text-xs text-gray-500">{k}</div>
-      <div className="text-sm font-medium">{v || "—"}</div>
-    </div>
-  );
-  const stat = (k: string, v: number, hint?: string) => (
-    <div className="rounded-lg bg-indigo-50 p-3">
-      <div className="text-xs text-gray-600">{k}</div>
-      <div className="text-lg font-bold">Rs {money(v)}</div>
-      {hint && <div className="text-xs text-gray-500">{hint}</div>}
-    </div>
-  );
+  if (!d) return err ? <Msg err={err} /> : <p className="text-sm text-slate-500">Loading...</p>;
+  const u = d.user;
+  const trend = slips.slice(0, 6).reverse().map((s) => ({ label: shortMonth(s.m), a: s.gross, b: s.net }));
 
   return (
     <>
-      <Msg err={err} />
-      {last && (
-        <Card title={`Latest: ${monthName(last.m)}`}>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {stat("Gross", last.gross)}
-            {stat(
-              "PF (your share)",
-              last.pfE,
-              `Employer PF: ${money(last.pfR)}`,
-            )}
-            {last.esiE > 0 && stat("ESIC", last.esiE)}
-            {stat("Take-home", last.net)}
-            {stat("CTC", last.ctc)}
+      <PageHeader title={`Welcome, ${String(u.name).split(" ")[0]}`} subtitle={`${d.company?.name ?? ""}${latest ? ` - latest payslip ${monthName(latest.m)}` : ""}`}
+        actions={latest && <a href={`/api/slips/${latest._id}/pdf`} className={btnCls("pri")}><Icon name="download" className="h-4 w-4" />Download latest payslip</a>} />
+
+      {latest ? (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <Stat tone="accent" label="Take-home" value={inr(latest.net)} sub={monthName(latest.m)} />
+            <Stat label="Gross salary" value={inr(latest.gross)} sub={`Payable days ${latest.pd} of ${latest.wd}`} />
+            <Stat tone="amber" label="PF (your share)" value={inr(latest.pfE)} sub={`Employer contributes ${inr(latest.pfR)}`} />
+            <Stat tone="slate" label={`Take-home, ${fyLabel(latest.m)}`} value={inr(ytd.net)} sub={`Gross ${inr(ytd.gross)}`} />
           </div>
-          <div className="mt-3 grid gap-2 text-sm sm:grid-cols-2">
-            <p>
-              💰 Salary{" "}
-              {last.paid ? (
-                <b>credited on {fmtDate(last.payDate)}</b>
-              ) : (
-                <>
-                  expected on <b>{fmtDate(last.payDate)}</b>
-                </>
-              )}
-            </p>
-            <p>
-              🏦 PF{" "}
-              {last.pfDone ? (
-                <b>deposited on {fmtDate(last.pfDate)}</b>
-              ) : (
-                <>
-                  due on <b>{fmtDate(last.pfDate)}</b>
-                </>
-              )}
-            </p>
+
+          <div className="mt-6 grid gap-6 lg:grid-cols-3">
+            <Card className="lg:col-span-2" title="Earnings trend" subtitle="Gross and take-home, last 6 months">
+              <TrendChart data={trend} aLabel="Gross" bLabel="Take-home" />
+            </Card>
+            <Card title="This month's status" subtitle={monthName(latest.m)}>
+              <div className="space-y-4">
+                <div className="rounded-lg border border-slate-200 p-4">
+                  <div className="flex items-center justify-between"><p className="text-sm font-medium text-slate-900">Salary</p><Badge tone={latest.paid ? "green" : "amber"}>{latest.paid ? "Credited" : "Scheduled"}</Badge></div>
+                  <p className="mt-1 text-sm text-slate-500">{latest.paid ? "Credited on" : "Expected on"} {fmtDate(latest.payDate)}</p>
+                </div>
+                <div className="rounded-lg border border-slate-200 p-4">
+                  <div className="flex items-center justify-between"><p className="text-sm font-medium text-slate-900">Provident fund</p><Badge tone={latest.pfDone ? "green" : "amber"}>{latest.pfDone ? "Deposited" : "Due"}</Badge></div>
+                  <p className="mt-1 text-sm text-slate-500">{latest.pfDone ? "Deposited on" : "Due on"} {fmtDate(latest.pfDate)}</p>
+                </div>
+              </div>
+            </Card>
           </div>
-        </Card>
+        </>
+      ) : (
+        <Card><Empty title="No payslips yet" text="Your payslips appear here as soon as HR publishes them." /></Card>
       )}
 
-      <Card title="Payslips">
-        <table className="w-full text-left text-sm">
-          <thead className="border-b text-gray-500">
-            <tr>
-              <th className="p-2">Month</th>
-              <th className="text-right">Gross</th>
-              <th className="text-right">PF</th>
-              <th className="text-right">Take-home</th>
-              <th className="pl-4">Salary</th>
-              <th>PF</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {slips.map((s: Any) => (
-              <tr key={s._id} className="border-b last:border-0">
-                <td className="p-2">{monthName(s.m)}</td>
-                <td className="text-right">{money(s.gross)}</td>
-                <td className="text-right">{money(s.pfE)}</td>
-                <td className="text-right font-semibold">{money(s.net)}</td>
-                <td className="pl-4 text-xs">
-                  {s.paid ? "Credited " : "Expected "}
-                  {fmtDate(s.payDate)}
-                </td>
-                <td className="text-xs">
-                  {s.pfDone ? "Deposited " : "Due "}
-                  {fmtDate(s.pfDate)}
-                </td>
-                <td className="text-right">
-                  <a
-                    className="text-indigo-600"
-                    href={`/api/slips/${s._id}/pdf`}
-                  >
-                    Download PDF
-                  </a>
-                </td>
-              </tr>
-            ))}
-            {!slips.length && (
-              <tr>
-                <td colSpan={7} className="p-6 text-center text-gray-500">
-                  No payslips published yet.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
-      </Card>
-
-      <Card title="My details">
-        <div className="flex gap-4">
-          {u.photo && (
-            /* eslint-disable-next-line @next/next/no-img-element */ <img
-              src={u.photo}
-              alt=""
-              className="h-16 w-16 rounded-full object-cover"
-            />
-          )}
-          <div className="grid flex-1 gap-3 sm:grid-cols-3">
-            {kv("Company", company?.name)}
-            {kv("Employee ID", u.eid)}
-            {kv("Designation", u.desig)}
-            {kv("Department", u.dept)}
-            {kv("Date of joining", u.doj ? fmtDate(u.doj) : "")}
-            {kv("Email", u.email)}
-            {kv("PAN", u.pan)}
-            {kv("Aadhaar", u.aadhaar4 ? "XXXX XXXX " + u.aadhaar4 : "")}
-            {kv("UAN", u.uan)}
-            {kv("PF number", u.pfNo)}
-            {kv("ESIC number", u.esicNo)}
-            {kv("Bank", u.bank)}
-            {kv("Account no.", u.acc)}
-            {kv("IFSC", u.ifsc)}
+      <div className="mt-6 grid gap-6 lg:grid-cols-3">
+        <Card className="lg:col-span-2" flush title="Recent payslips" right={<Link href="/me/payslips" className="text-sm font-medium text-brand-600 hover:text-brand-700">View all</Link>}>
+          {slips.slice(0, 3).map((s) => (
+            <div key={s._id} className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3 last:border-0">
+              <div><p className="text-sm font-medium text-slate-900">{monthName(s.m)}</p><p className="text-xs text-slate-500">Take-home {inr(s.net)}</p></div>
+              <a href={`/api/slips/${s._id}/pdf`} className={btnCls("sec", "!py-1.5")}><Icon name="download" className="h-4 w-4" />PDF</a>
+            </div>
+          ))}
+          {!slips.length && <Empty title="Nothing to show yet" />}
+        </Card>
+        <Card title="My details">
+          <div className="flex items-center gap-3">
+            <Avatar name={u.name} src={u.photo} size="h-12 w-12 text-sm" />
+            <div className="min-w-0"><p className="truncate text-sm font-semibold text-slate-900">{u.name}</p><p className="truncate text-xs text-slate-500">{[u.desig, u.dept].filter(Boolean).join(", ") || u.email}</p></div>
           </div>
-        </div>
-      </Card>
-
-      <Card title="Monthly salary structure">
-        <div className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-          {kv("Basic", money(u.basic))}
-          {kv("HRA", money(u.hra))}
-          {kv("Travel allowance", money(u.ta))}
-          {kv("Special allowance", money(u.sp))}
-          {kv(
-            "Gross",
-            money((u.basic || 0) + (u.hra || 0) + (u.ta || 0) + (u.sp || 0)),
-          )}
-        </div>
-      </Card>
+          <dl className="mt-4 space-y-2 text-sm">
+            <div className="flex justify-between"><dt className="text-slate-500">Employee ID</dt><dd className="font-medium">{u.eid || "-"}</dd></div>
+            <div className="flex justify-between"><dt className="text-slate-500">Joined</dt><dd className="font-medium">{u.doj ? fmtDate(u.doj) : "-"}</dd></div>
+          </dl>
+          <Link href="/me/profile" className="mt-4 block text-sm font-medium text-brand-600 hover:text-brand-700">See full profile</Link>
+        </Card>
+      </div>
     </>
   );
 }

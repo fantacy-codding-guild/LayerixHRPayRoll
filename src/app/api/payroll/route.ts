@@ -4,28 +4,17 @@ import { Company, Payslip, User } from "../../../lib/models";
 import { handler, body, ok, HttpError } from "../../../lib/api";
 import { monthZ } from "../../../lib/validate";
 import { requireUser } from "../../../lib/auth";
-import { compute, daysInMonth, nextMonthDate } from "../../../lib/payroll";
+import { compute, daysInMonth, nextMonthDate, payrollFilter } from "../../../lib/payroll";
 
 export const GET = handler(async (req: Request) => {
   const u = await requireUser("hr");
   const p = monthZ.safeParse(new URL(req.url).searchParams.get("m"));
   if (!p.success) throw new HttpError(400, "Invalid month");
   await db();
-  const slips = await Payslip.find({ cid: u.cid, m: p.data })
-    .populate("uid", "name eid")
-    .lean();
+  const slips = await Payslip.find({ cid: u.cid, m: p.data }).populate("uid", "name eid").lean();
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  slips.sort((a: any, b: any) =>
-    String(a.uid?.eid).localeCompare(String(b.uid?.eid), undefined, {
-      numeric: true,
-    }),
-  );
-  const total = await User.countDocuments({
-    cid: u.cid,
-    role: "emp",
-    exited: false,
-    basic: { $gt: 0 },
-  });
+  slips.sort((a: any, b: any) => String(a.uid?.eid).localeCompare(String(b.uid?.eid), undefined, { numeric: true }));
+  const total = await User.countDocuments(payrollFilter(u.cid, p.data));
   return ok({ slips, total });
 });
 
@@ -38,30 +27,13 @@ export const POST = handler(async (req: Request) => {
   if (!co) throw new HttpError(404, "Company not found");
   const wd = daysInMonth(m);
   const monthEnd = `${m}-${String(wd).padStart(2, "0")}`;
-  const emps = await User.find({
-    cid: u.cid,
-    role: "emp",
-    exited: false,
-    basic: { $gt: 0 },
-  });
-  const have = new Set(
-    (await Payslip.find({ cid: u.cid, m }).select("uid")).map((s) =>
-      String(s.uid),
-    ),
-  );
+  const emps = await User.find(payrollFilter(u.cid, m));
+  const have = new Set((await Payslip.find({ cid: u.cid, m }).select("uid")).map((s) => String(s.uid)));
   const docs = emps
     .filter((e) => !have.has(String(e._id)) && (!e.doj || e.doj <= monthEnd))
     .map((e) => ({
-      uid: e._id,
-      cid: u.cid,
-      m,
-      wd,
-      lop: 0,
-      cl: 0,
-      ml: 0,
-      adv: 0,
-      ptax: 0,
-      ...compute(e, wd, 0, 0, 0, co.pfCeiling),
+      uid: e._id, cid: u.cid, m, wd, lop: 0, cl: 0, ml: 0, adv: 0, ptax: 0,
+      ...compute(e, wd, 0, 0, 0, co.pfCeiling, co.adminPct ?? 1),
       payDate: nextMonthDate(m, co.salaryDay),
       pfDate: nextMonthDate(m, co.pfDay),
     }));

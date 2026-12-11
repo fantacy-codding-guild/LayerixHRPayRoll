@@ -12,36 +12,19 @@ export const RE = {
 };
 
 const up = (re: RegExp, msg: string) =>
-  z
-    .string()
-    .trim()
-    .transform((s) => s.toUpperCase())
-    .refine((s) => !s || re.test(s), msg)
-    .default("");
+  z.string().trim().transform((s) => s.toUpperCase()).refine((s) => !s || re.test(s), msg).default("");
 const txt = (n: number) => z.string().trim().max(n).default("");
 const plain = (re: RegExp, msg: string) =>
-  z
-    .string()
-    .trim()
-    .refine((s) => !s || re.test(s), msg)
-    .default("");
+  z.string().trim().refine((s) => !s || re.test(s), msg).default("");
 
-export const emailZ = z
-  .string()
-  .trim()
-  .toLowerCase()
-  .pipe(z.email("Invalid email"));
+export const emailZ = z.string().trim().toLowerCase().pipe(z.email("Invalid email"));
 export const pwZ = z
   .string()
   .min(8, "Password must be at least 8 characters")
   .regex(/[A-Za-z]/, "Password needs a letter")
   .regex(/\d/, "Password needs a number");
-export const monthZ = z
-  .string()
-  .regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Invalid month");
-const dateZ = z
-  .string()
-  .regex(/^(\d{4}-\d{2}-\d{2})?$/, "Date must be YYYY-MM-DD");
+export const monthZ = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Invalid month");
+const dateZ = z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/, "Date must be YYYY-MM-DD");
 
 export const companyZ = z.object({
   name: z.string().trim().min(2, "Company name is required").max(120),
@@ -58,6 +41,9 @@ export const companyZ = z.object({
   salaryDay: z.coerce.number().int().min(1).max(31).default(5),
   pfDay: z.coerce.number().int().min(1).max(31).default(15),
   pfCeiling: z.boolean().default(true),
+  adminPct: z.coerce.number().min(0).max(5).default(1),
+  bandLow: z.coerce.number().min(0).max(100000000).default(25000),
+  bandHigh: z.coerce.number().min(0).max(100000000).default(60000),
 });
 
 export const signupZ = companyZ.extend({
@@ -72,6 +58,8 @@ export const empZ = z.object({
   eid: z.string().trim().min(1, "Employee ID is required").max(20),
   desig: txt(60),
   dept: txt(60),
+  loc: txt(60),
+  dob: z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/, "Date of birth must be YYYY-MM-DD").default(""),
   doj: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date of joining is required"),
   phone: plain(RE.phone, "Invalid mobile number"),
   pan: up(RE.pan, "Invalid PAN"),
@@ -91,10 +79,7 @@ export const empZ = z.object({
   photo: z
     .string()
     .max(15000)
-    .refine(
-      (s) => !s || s.startsWith("data:image/jpeg;base64,"),
-      "Invalid photo",
-    )
+    .refine((s) => !s || s.startsWith("data:image/jpeg;base64,"), "Invalid photo")
     .default(""),
   exited: z.boolean().optional(),
 });
@@ -102,18 +87,10 @@ export const empZ = z.object({
 const n = (max = 100000000) => z.number().min(0).max(max);
 export const slipPatchZ = z
   .object({
-    wd: z.number().int().min(1).max(31),
-    lop: n(31),
-    cl: n(31),
-    ml: n(31),
-    adv: n(),
-    ptax: n(),
-    payDate: dateZ,
-    pfDate: dateZ,
-    paid: z.boolean(),
-    pfDone: z.boolean(),
-    pub: z.boolean(),
-    recalc: z.boolean(),
+    wd: z.number().int().min(1).max(31), lop: n(31), cl: n(31), ml: n(31),
+    adv: n(), ptax: n(),
+    payDate: dateZ, pfDate: dateZ,
+    paid: z.boolean(), pfDone: z.boolean(), pub: z.boolean(), recalc: z.boolean(),
   })
   .partial();
 
@@ -124,4 +101,18 @@ export const bulkZ = z.object({
   pfDone: z.boolean().optional(),
   payDate: dateZ.optional(),
   pfDate: dateZ.optional(),
+});
+
+export const staffZ = z.object({
+  name: z.string().trim().min(2, "Name is required").max(80),
+  email: emailZ,
+  role: z.enum(["hr", "md"]),
+});
+export const staffPatchZ = z.object({
+  name: z.string().trim().min(2).max(80).optional(),
+  role: z.enum(["hr", "md"]).optional(),
+});
+export const statusZ = z.object({
+  action: z.enum(["left", "rejoin"]),
+  lwd: dateZ.optional(),
 });

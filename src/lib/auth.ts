@@ -39,9 +39,16 @@ export async function getUser() {
   }
 }
 
-export async function requireUser(role?: "hr" | "emp") {
+export async function requireUser(role?: "hr" | "md" | "emp") {
   const u = await getUser();
   if (!u) throw new HttpError(401, "Please log in");
   if (role && u.role !== role) throw new HttpError(403, "Not allowed");
+  return u;
+}
+
+// HR administrators and MD/owner accounts (dashboard read access)
+export async function requireStaff() {
+  const u = await requireUser();
+  if (u.role !== "hr" && u.role !== "md") throw new HttpError(403, "Not allowed");
   return u;
 }

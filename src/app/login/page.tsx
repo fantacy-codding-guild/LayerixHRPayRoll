@@ -14,61 +14,27 @@ export default function Login() {
 
   async function go(e: FormEvent) {
     e.preventDefault();
-    setBusy(true);
-    setErr("");
+    setBusy(true); setErr("");
     try {
-      const j = await api<{ role: string }>("/api/auth/login", "POST", {
-        email,
-        password: pw,
-      });
-      r.replace(j.role === "hr" ? "/hr" : "/me");
+      const j = await api<{ role: string }>("/api/auth/login", "POST", { email, password: pw });
+      r.replace(j.role === "emp" ? "/me" : "/hr");
       r.refresh();
-    } catch (x) {
-      setErr((x as Error).message);
-    }
+    } catch (x) { setErr((x as Error).message); }
     setBusy(false);
   }
 
   return (
-    <AuthShell title="Payroll login">
+    <AuthShell title="Sign in" subtitle="Use the email your HR team registered for you.">
       <Msg err={err} />
-      <form onSubmit={go} className="space-y-3">
-        <Input
-          label="Email"
-          type="email"
-          required
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-        />
-        <Input
-          label="Password"
-          type="password"
-          required
-          value={pw}
-          onChange={(e) => setPw(e.target.value)}
-        />
-        <Btn disabled={busy} className="w-full">
-          {busy ? "Logging in..." : "Log in"}
-        </Btn>
+      <form onSubmit={go} className="space-y-4">
+        <Input label="Email address" type="email" required autoComplete="username" value={email} onChange={(e) => setEmail(e.target.value)} />
+        <Input label="Password" type="password" required autoComplete="current-password" value={pw} onChange={(e) => setPw(e.target.value)} />
+        <div className="text-right text-sm"><Link href="/forgot" className="font-medium text-brand-600 hover:text-brand-700">Forgot password?</Link></div>
+        <Btn disabled={busy} className="w-full">{busy ? "Signing in..." : "Sign in"}</Btn>
       </form>
-      <div className="mt-4 space-y-1 text-center text-sm">
-        <p>
-          <Link href="/forgot" className="text-indigo-600">
-            Forgot password?
-          </Link>
-        </p>
-        <p>
-          Added by HR?{" "}
-          <Link href="/activate" className="text-indigo-600">
-            First time login
-          </Link>
-        </p>
-        <p>
-          Setting up the company?{" "}
-          <Link href="/signup" className="text-indigo-600">
-            HR sign up
-          </Link>
-        </p>
+      <div className="mt-5 space-y-2 border-t border-slate-100 pt-4 text-center text-sm text-slate-500">
+        <p>Added by HR? <Link href="/activate" className="font-medium text-brand-600 hover:text-brand-700">First time login</Link></p>
+        <p>Setting up a new company? <Link href="/signup" className="font-medium text-brand-600 hover:text-brand-700">Create HR account</Link></p>
       </div>
     </AuthShell>
   );

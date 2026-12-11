@@ -1,11 +1,11 @@
 import { randomInt } from "crypto";
 import { z } from "zod";
-import { db } from "../../../../lib/db";
-import { Company, User } from "../../../../lib/models";
-import { handler, body, ok, HttpError } from "../../../../lib/api";
-import { emailZ } from "../../../../lib/validate";
-import { hmac } from "../../../../lib/crypto";
-import { sendOtp } from "../../../../lib/mail";
+import { db } from "./../../../../lib/db";
+import { Company, User } from "./../../../../lib/models";
+import { handler, body, ok, HttpError } from "./../../../../lib/api";
+import { emailZ } from "./../../../../lib/validate";
+import { hmac } from "./../../../../lib/crypto";
+import { sendOtp } from "./../../../../lib/mail";
 
 // Used for BOTH first-time activation (employee added by HR) and forgot password.
 // Always answers ok so it can't be used to discover which emails exist.

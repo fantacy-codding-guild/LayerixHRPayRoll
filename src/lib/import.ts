@@ -45,7 +45,7 @@ export function cleanEmp(r: Raw): { data?: Record<string, unknown>; error?: stri
   if (!em.success) err.push("a valid email is required (it is the login)");
   else d.email = em.data;
 
-  for (const [k, max] of [["eid", 20], ["desig", 60], ["dept", 60], ["bank", 60], ["pfNo", 30], ["esicNo", 20]] as const) {
+  for (const [k, max] of [["eid", 20], ["desig", 60], ["dept", 60], ["loc", 60], ["bank", 60], ["pfNo", 30], ["esicNo", 20]] as const) {
     const v = str(r, k);
     if (!v) continue;
     if (v.length > max) err.push(`${k} is too long (max ${max})`);
@@ -55,6 +55,10 @@ export function cleanEmp(r: Raw): { data?: Record<string, unknown>; error?: stri
   const doj = normDate(str(r, "doj"));
   if (doj === null) err.push("date of joining: use DD/MM/YYYY or YYYY-MM-DD");
   else if (doj) d.doj = doj;
+
+  const dob = normDate(str(r, "dob"));
+  if (dob === null) err.push("date of birth: use DD/MM/YYYY or YYYY-MM-DD");
+  else if (dob) d.dob = dob;
 
   const ph = digits(str(r, "phone")).replace(/^(\+?91|0)(?=\d{10}$)/, "");
   if (ph) RE.phone.test(ph) ? (d.phone = ph) : err.push("mobile must be a 10-digit Indian number");

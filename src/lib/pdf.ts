@@ -1,108 +1,176 @@
-import { PDFDocument, StandardFonts, rgb } from "pdf-lib";
+import { PDFDocument, PDFFont, StandardFonts, rgb } from "pdf-lib";
+import { rupeesInWords } from "./words";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type R = Record<string, any>;
 
-const clean = (v: unknown) => String(v ?? "").replace(/[^\x20-\x7E]/g, "?"); // Helvetica: no Rs symbol / Indic script
-const amt = (n: number) => (n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const clean = (v: unknown) => String(v ?? "").replace(/[^\x20-\x7E]/g, "?"); // Helvetica has no Rs symbol / Indic script
+const amt = (n?: number) => (n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const dt = (s?: string) =>
-  s ? new Date(s + "T00:00:00Z").toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }) : "-";
+  s ? new Date(s + "T00:00:00Z").toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric", timeZone: "UTC" }) : "";
 const mon = (m: string) =>
   new Date(m + "-01T00:00:00Z").toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
 
-// Layout follows Layerix Salary_slip.docx
-export async function slipPdf(s: R, e: R, c: R) {
+/**
+ * Half-page (A5 landscape = half of A4) payslip: logo header, employee grid, earnings/deductions with YTD,
+ * net pay in words, employer contribution and pay/PF status.
+ */
+export async function slipPdf(s: R, e: R, c: R, ytd: R, logoBytes?: Uint8Array | null) {
+  const PW = 595.28, PH = 419.53;
   const pdf = await PDFDocument.create();
-  const pg = pdf.addPage([595, 842]);
+  const pg = pdf.addPage([PW, PH]);
   const F = await pdf.embedFont(StandardFonts.Helvetica);
   const B = await pdf.embedFont(StandardFonts.HelveticaBold);
-  const L = 40, W = 515, H = 19, M = L + W / 2, COL = L + W - 140;
-  let y = 800;
 
-  const T = (x: number, yy: number, v: unknown, bold = false, size = 9) =>
-    pg.drawText(clean(v), { x, y: yy, font: bold ? B : F, size });
-  const TR = (xr: number, yy: number, v: unknown, bold = false, size = 9) => {
-    const t = clean(v), f = bold ? B : F;
-    pg.drawText(t, { x: xr - f.widthOfTextAtSize(t, size), y: yy, font: f, size });
-  };
-  const TC = (yy: number, v: unknown, size: number, bold = false) => {
-    const t = clean(v), f = bold ? B : F;
-    pg.drawText(t, { x: (595 - f.widthOfTextAtSize(t, size)) / 2, y: yy, font: f, size });
-  };
-  const box = (top: number, fill = false) =>
-    pg.drawRectangle({
-      x: L, y: top - H, width: W, height: H,
-      borderColor: rgb(0, 0, 0), borderWidth: 0.7,
-      ...(fill ? { color: rgb(0.9, 0.92, 0.96) } : {}),
-    });
-  const vline = (x: number, top: number) =>
-    pg.drawLine({ start: { x, y: top }, end: { x, y: top - H }, thickness: 0.7 });
+  const L = 24, W = PW - 48, RH = 14;
+  const ink = rgb(0, 0, 0), line = rgb(0.25, 0.25, 0.25), shade = rgb(0.91, 0.94, 0.98), grey = rgb(0.38, 0.38, 0.38);
+  let y = PH - 24; // top edge of the next row, moves downward
 
-  TC(y, String(c.name || "").toUpperCase(), 13, true); y -= 15;
-  if (c.cin) { TC(y, "CIN: " + c.cin, 9, true); y -= 13; }
-  const addr = [c.address, c.state, c.pincode].filter(Boolean).join(", ");
-  if (addr) { TC(y, addr, 8.5); y -= 13; }
-  const tax = [c.gstin && "GSTIN: " + c.gstin, c.pan && "PAN: " + c.pan, c.pfRegNo && "PF Code: " + c.pfRegNo]
+  const fit = (v: unknown, f: PDFFont, size: number, maxW: number) => {
+    let t = clean(v);
+    if (f.widthOfTextAtSize(t, size) <= maxW) return t;
+    while (t.length > 1 && f.widthOfTextAtSize(t + "..", size) > maxW) t = t.slice(0, -1);
+    return t + "..";
+  };
+  const text = (x: number, base: number, v: unknown, bold = false, size = 7.4, maxW = 400, color = ink) => {
+    const f = bold ? B : F;
+    pg.drawText(fit(v, f, size, maxW), { x, y: base, font: f, size, color });
+  };
+  const right = (xr: number, base: number, v: unknown, bold = false, size = 7.4) => {
+    const t = clean(v), f = bold ? B : F;
+    pg.drawText(t, { x: xr - f.widthOfTextAtSize(t, size), y: base, font: f, size });
+  };
+  const rect = (top: number, h: number, fill = false) =>
+    pg.drawRectangle({ x: L, y: top - h, width: W, height: h, borderColor: line, borderWidth: 0.5, ...(fill ? { color: shade } : {}) });
+  const vl = (x: number, top: number, h: number) =>
+    pg.drawLine({ start: { x, y: top }, end: { x, y: top - h }, thickness: 0.5, color: line });
+
+  // ---- header: logo + company ----
+  const HH = 58;
+  rect(y, HH);
+  let img;
+  if (logoBytes) {
+    try { img = await pdf.embedPng(logoBytes); }
+    catch { try { img = await pdf.embedJpg(logoBytes); } catch { /* no logo */ } }
+  }
+  let tx = L + 10;
+  if (img) {
+    const hh = Math.min((118 * img.height) / img.width, HH - 10);
+    const ww = (hh * img.width) / img.height;
+    pg.drawImage(img, { x: L + 8, y: y - HH / 2 - hh / 2, width: ww, height: hh });
+    tx = L + 8 + ww + 16;
+  }
+  const maxW = L + W - tx - 8;
+  text(tx, y - 16, String(c.name || "").toUpperCase(), true, 11, maxW);
+  const addr = [c.address, [c.state, c.pincode].filter(Boolean).join(" - ")].filter(Boolean).join(", ");
+  const ids1 = [c.cin && "CIN: " + c.cin, c.gstin && "GSTIN: " + c.gstin].filter(Boolean).join("   |   ");
+  const ids2 = [c.pan && "PAN: " + c.pan, c.tan && "TAN: " + c.tan, c.pfRegNo && "PF Code: " + c.pfRegNo, c.esicRegNo && "ESIC: " + c.esicRegNo]
     .filter(Boolean).join("   |   ");
-  if (tax) { TC(y, tax, 8); y -= 13; }
-  y -= 8;
+  [addr, ids1, ids2].filter(Boolean).slice(0, 3).forEach((t, i) => text(tx, y - 30 - i * 10.5, t, false, 7.3, maxW, grey));
+  y -= HH;
 
-  const sec = (a: string, b?: string) => {
-    box(y, true); T(L + 6, y - 13, a, true, 10);
-    if (b) { vline(M, y); T(M + 6, y - 13, b, true, 10); }
-    y -= H;
+  // ---- title ----
+  rect(y, 16, true);
+  const title = "PAYSLIP FOR THE MONTH OF " + mon(s.m).toUpperCase();
+  pg.drawText(title, { x: L + (W - B.widthOfTextAtSize(title, 9)) / 2, y: y - 11.5, font: B, size: 9 });
+  y -= 16;
+
+  // ---- employee grid (3 label/value pairs per row) ----
+  const grid: [string, unknown][][] = [
+    [["Emp Code", e.eid], ["Emp Name", e.name], ["UAN", e.uan]],
+    [["Department", e.dept], ["Designation", e.desig], ["PF No", e.pfNo]],
+    [["Location", e.loc], ["Date of Joining", dt(e.doj)], ["ESI No", e.esicNo]],
+    [["Date of Birth", dt(e.dob)], ["Bank A/c No", e.acc], ["PAN", e.pan]],
+    [["Bank Name", e.bank], ["IFSC Code", e.ifsc], ["Aadhaar", e.aadhaar4 ? "XXXX XXXX " + e.aadhaar4 : ""]],
+  ];
+  const colW = W / 3, LW = 62;
+  for (const row of grid) {
+    rect(y, RH);
+    row.forEach((p, i) => {
+      const x = L + i * colW;
+      if (i) vl(x, y, RH);
+      text(x + 4, y - 9.8, p[0], false, 6.8, LW - 2, grey);
+      text(x + 4 + LW, y - 9.8, p[1], true, 7.4, colW - LW - 8);
+    });
+    y -= RH;
+  }
+
+  // ---- attendance strip ----
+  const att: [string, unknown][] = [["Working Days", s.wd], ["LOP Days", s.lop || 0], ["Casual Leave", s.cl || 0], ["Medical Leave", s.ml || 0], ["Payable Days", s.pd]];
+  const aw = W / att.length;
+  rect(y, RH, true);
+  att.forEach((p, i) => {
+    const x = L + i * aw;
+    if (i) vl(x, y, RH);
+    text(x + 4, y - 9.8, p[0], false, 6.8, aw - 30, grey);
+    right(x + aw - 5, y - 9.8, p[1], true);
+  });
+  y -= RH;
+
+  // ---- earnings | deductions with YTD ----
+  const half = W / 2, cL = 113, cA = 80, hx = L + half;
+  const head = (x0: number, a: string) => {
+    text(x0 + 4, y - 9.8, a, true, 7.6);
+    right(x0 + cL + cA - 4, y - 9.8, "Amount", true, 7.2);
+    right(x0 + half - 4, y - 9.8, "YTD", true, 7.2);
   };
-  const pair = (a: [string, unknown], b?: [string, unknown]) => {
-    box(y);
-    T(L + 6, y - 13, a[0]); T(L + 105, y - 13, a[1], true);
-    if (b) { vline(M, y); T(M + 6, y - 13, b[0]); T(M + 105, y - 13, b[1], true); }
-    y -= H;
+  const lines = (top: number, h: number) =>
+    [hx, L + cL, L + cL + cA, hx + cL, hx + cL + cA].forEach((x) => vl(x, top, h));
+  rect(y, RH, true); lines(y, RH);
+  head(L, "Earnings"); head(hx, "Deductions");
+  y -= RH;
+
+  const earn: [string, number, number][] = [
+    ["Basic", s.basic, ytd.basic], ["House Rent Allowance", s.hra, ytd.hra],
+    ["Travel Allowance", s.ta, ytd.ta], ["Special Allowance", s.sp, ytd.sp],
+  ];
+  const ded: [string, number, number][] = [["Provident Fund", s.pfE, ytd.pfE]];
+  if (s.esiE > 0 || ytd.esiE > 0) ded.push(["ESIC", s.esiE, ytd.esiE]);
+  if (s.ptax > 0 || ytd.ptax > 0) ded.push(["Professional Tax", s.ptax, ytd.ptax]);
+  ded.push(["Advance Recovery", s.adv || 0, ytd.adv]);
+
+  const cell = (x0: number, lbl: string, a: number, b: number, bold = false) => {
+    text(x0 + 4, y - 9.8, lbl, bold, 7.4, cL - 6);
+    right(x0 + cL + cA - 4, y - 9.8, amt(a), bold);
+    right(x0 + half - 4, y - 9.8, amt(b), bold);
   };
+  for (let i = 0; i < Math.max(earn.length, ded.length); i++) {
+    rect(y, RH); lines(y, RH);
+    if (earn[i]) cell(L, ...earn[i]);
+    if (ded[i]) cell(hx, ...ded[i]);
+    y -= RH;
+  }
+  const totDed = (s.pfE || 0) + (s.esiE || 0) + (s.ptax || 0) + (s.adv || 0);
+  const ytdDed = (ytd.pfE || 0) + (ytd.esiE || 0) + (ytd.ptax || 0) + (ytd.adv || 0);
+  rect(y, RH, true); lines(y, RH);
+  cell(L, "Total Earnings", s.gross, ytd.gross, true);
+  cell(hx, "Total Deductions", totDed, ytdDed, true);
+  y -= RH;
 
-  sec("Employee Information");
-  pair(["UAN Number", e.uan]);
-  pair(["EMP ID", e.eid], ["Designation", e.desig]);
-  pair(["EMP Name", e.name], ["DOJ", dt(e.doj)]);
-  pair(["EMP PAN", e.pan], ["Emp Aadhaar", e.aadhaar4 ? "XXXX XXXX " + e.aadhaar4 : ""]);
-  sec("Employee Attendance", "Salary Transferred To:");
-  pair(["Working Days", s.wd], ["Bank Name", e.bank]);
-  pair(["Loss Of Pay Leave", s.lop], ["Account No", e.acc]);
-  pair(["Casual Leave", s.cl], ["IFSC Code", e.ifsc]);
-  pair(["Medical Leave", s.ml]);
-  pair(["Payable Days", s.pd]);
-  y -= 8;
+  // ---- net pay ----
+  rect(y, RH + 3, true);
+  text(L + 4, y - 11, "Net Pay (Take-home) :", true, 8.5);
+  text(L + 118, y - 11, "Rs. " + amt(s.net), true, 9.5);
+  right(L + W - 5, y - 11, "YTD net: Rs. " + amt(ytd.net), false, 7);
+  y -= RH + 3;
+  rect(y, RH);
+  text(L + 4, y - 9.8, "In Words :", true, 7.4);
+  text(L + 50, y - 9.8, rupeesInWords(s.net), true, 7.4, W - 56);
+  y -= RH;
 
-  sec("Salary Calculations of " + mon(s.m));
-  const row = (label: string, v: number | null, bold = false) => {
-    box(y, bold); vline(COL, y);
-    T(L + 6, y - 13, label, bold, 9.5);
-    TR(L + W - 8, y - 13, v === null ? "Amount (INR)" : amt(v), bold, 9.5);
-    y -= H;
-  };
-  row("Salary Details", null, true);
-  row("Basic", s.basic);
-  row("House Rent Allowance", s.hra);
-  row("Travel Allowance", s.ta);
-  row("Special Allowance", s.sp);
-  row("Gross Salary", s.gross, true);
-  row("Employee Contribution (PF)", s.pfE);
-  if (s.esiE > 0) row("Employee State Insurance (ESIC)", s.esiE);
-  if (s.ptax > 0) row("Professional Tax", s.ptax);
-  row("Advance Amount", s.adv || 0);
-  row("Net Salary", s.net, true);
-  row("Employer Contribution (PF)", s.pfR);
-  if (s.esiR > 0) row("Employer Contribution (ESIC)", s.esiR);
-  row("Admin Charges", s.adm);
-  row("CTC", s.ctc, true);
+  // ---- employer side + payment status ----
+  rect(y, RH);
+  text(L + 4, y - 9.8,
+    `Employer contribution (not deducted from you):  PF ${amt(s.pfR)}  |  ESIC ${amt(s.esiR)}  |  Admin charges ${amt(s.adm)}  |  Monthly CTC ${amt(s.ctc)}`,
+    false, 7, W - 8, grey);
+  y -= RH;
+  rect(y, RH);
+  text(L + 4, y - 9.8,
+    `Salary ${s.paid ? "credited on" : "scheduled for"} ${dt(s.payDate) || "-"}   |   PF ${s.pfDone ? "deposited on" : "due on"} ${dt(s.pfDate) || "-"}`,
+    true, 7.4, W - 8);
+  y -= RH;
 
-  y -= 18;
-  T(L, y, `Salary ${s.paid ? "credited on" : "scheduled for"}: ${dt(s.payDate)}`);
-  y -= 13;
-  T(L, y, `PF ${s.pfDone ? "deposited on" : "due on"}: ${dt(s.pfDate)}`);
-  y -= 45;
-  T(L, y, "Employee Sign:", true); T(L + 300, y, "Date:", true);
-  y -= 30;
-  pg.drawText("This is a computer generated payslip.", { x: L, y, font: F, size: 7.5, color: rgb(0.45, 0.45, 0.45) });
+  text(L, y - 10, "This is a computer generated payslip and does not require a signature. Confidential: for the named employee only.", false, 6.4, W, grey);
 
   return pdf.save();
 }

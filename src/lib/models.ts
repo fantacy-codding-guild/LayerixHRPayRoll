@@ -13,6 +13,9 @@ const companySchema = new Schema(
     salaryDay: { type: Number, default: 5 }, // salary credited on this day of NEXT month
     pfDay: { type: Number, default: 15 },    // PF due on this day of NEXT month
     pfCeiling: { type: Boolean, default: true }, // PF on max Rs 15,000 wage
+    adminPct: { type: Number, default: 1 },      // admin charges = this % of basic salary
+    bandLow: { type: Number, default: 25000 },   // monthly gross below this = Low band
+    bandHigh: { type: Number, default: 60000 },  // monthly gross at/above this = High band
   },
   opts
 );
@@ -22,15 +25,16 @@ const userSchema = new Schema(
   {
     cid: { type: Schema.Types.ObjectId, index: true },
     email: { type: String, unique: true, lowercase: true, trim: true },
-    role: { type: String, enum: ["hr", "emp"] },
+    role: { type: String, enum: ["hr", "md", "emp"] }, // md = MD / owner (dashboard only)
     name: String,
     pw: String,
     active: { type: Boolean, default: false },
     exited: { type: Boolean, default: false },
+    lwd: String, // last working day (when marked as left)
     otp: String, otpExp: Number, otpTries: { type: Number, default: 0 }, otpAt: Number,
     fails: { type: Number, default: 0 }, lockTo: Number,
     // employee details
-    eid: String, desig: String, dept: String, doj: String, phone: String,
+    eid: String, desig: String, dept: String, doj: String, phone: String, loc: String, dob: String,
     pan: secret, aadhaar4: String, uan: String, pfNo: String, esicNo: String,
     bank: String, acc: secret, ifsc: String,
     basic: Number, hra: Number, ta: Number, sp: Number,

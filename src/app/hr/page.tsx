@@ -1,103 +1,155 @@
 "use client";
-import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { api } from "../../lib/client";
-import { Card, Msg } from "../../components/ui";
-import { money } from "../../lib/fmt";
+import { Avatar, Badge, Card, Empty, Msg, PageHeader, Stat, inputCls } from "../../components/ui";
+import { Progress, StackBar, TrendChart } from "../../components/charts";
+import { inr, monthName, short, shortMonth } from "../../lib/fmt";
 
-// eslint-disable-next-line @typescript-eslint/no-explicit-any
-type Emp = any;
+type Mo = { _id: string; gross: number; net: number; ctc: number; pfE: number; pfR: number; esiE: number; esiR: number; ptax: number; adv: number; adm: number; n: number; pub: number; paid: number; pfDone: number };
+type BandKey = "high" | "medium" | "low";
+type Data = {
+  company: { name: string; bandLow: number; bandHigh: number };
+  headcount: { active: number; left: number; invited: number; withSalary: number };
+  commitment: number;
+  bands: Record<BandKey, { count: number; amount: number }>;
+  top: { id: string; name: string; eid?: string; desig?: string; dept?: string; gross: number; band: BandKey }[];
+  depts: { name: string; count: number; amount: number }[];
+  months: Mo[];
+};
 
-export default function Employees() {
-  const [list, setList] = useState<Emp[]>([]);
+const tone = { high: "blue", medium: "amber", low: "slate" } as const;
+const label = { high: "High", medium: "Medium", low: "Low" } as const;
+const dot = { high: "bg-brand-600", medium: "bg-amber-500", low: "bg-slate-400" } as const;
+
+export default function Dashboard() {
+  const [d, setD] = useState<Data | null>(null);
+  const [m, setM] = useState("");
   const [err, setErr] = useState("");
   useEffect(() => {
-    api<Emp[]>("/api/employees")
-      .then(setList)
+    api<Data>("/api/dashboard")
+      .then((x) => { setD(x); setM(x.months.length ? x.months[x.months.length - 1]._id : ""); })
       .catch((e) => setErr(e.message));
   }, []);
+  const cur = useMemo(() => d?.months.find((x) => x._id === m), [d, m]);
 
-  const badge = (e: Emp) =>
-    e.exited
-      ? ["Exited", "bg-gray-200 text-gray-600"]
-      : e.active
-        ? ["Active", "bg-green-100 text-green-700"]
-        : ["Invited", "bg-amber-100 text-amber-700"];
+  if (!d) return err ? <Msg err={err} /> : <p className="text-sm text-slate-500">Loading dashboard...</p>;
+
+  const keys: BandKey[] = ["high", "medium", "low"];
+  const range = {
+    high: `${inr(d.company.bandHigh)} and above`,
+    medium: `${inr(d.company.bandLow)} to ${inr(d.company.bandHigh - 1)}`,
+    low: `Below ${inr(d.company.bandLow)}`,
+  };
+  const maxDept = Math.max(1, ...d.depts.map((x) => x.amount));
+  const trend = d.months.slice(-6).map((x) => ({ label: shortMonth(x._id), a: x.gross, b: x.net }));
+  const pay = d.headcount.withSalary || 1;
 
   return (
-    <Card
-      title={`Employees (${list.length})`}
-      right={
-        <div className="flex gap-2">
-          <Link
-            href="/hr/employees/import"
-            className="rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-700"
-          >
-            Import CSV
-          </Link>
-          <Link
-            href="/hr/employees/new"
-            className="rounded-md bg-indigo-600 px-3 py-2 text-sm text-white"
-          >
-            + Add employee
-          </Link>
-        </div>
-      }
-    >
-      <Msg err={err} />
-      <div className="overflow-x-auto">
-        <table className="w-full text-left text-sm">
-          <thead className="border-b text-gray-500">
-            <tr>
-              <th className="p-2">ID</th>
-              <th>Name</th>
-              <th>Email</th>
-              <th>Designation</th>
-              <th className="text-right">Monthly gross</th>
-              <th className="pl-4">Status</th>
-              <th />
-            </tr>
-          </thead>
-          <tbody>
-            {list.map((e) => {
-              const [t, c] = badge(e);
-              return (
-                <tr key={e._id} className="border-b last:border-0">
-                  <td className="p-2">{e.eid}</td>
-                  <td>{e.name}</td>
-                  <td>{e.email}</td>
-                  <td>{e.desig}</td>
-                  <td className="text-right">
-                    {money(
-                      (e.basic || 0) + (e.hra || 0) + (e.ta || 0) + (e.sp || 0),
-                    )}
-                  </td>
-                  <td className="pl-4">
-                    <span className={`rounded px-2 py-0.5 text-xs ${c}`}>
-                      {t}
-                    </span>
-                  </td>
-                  <td className="text-right">
-                    <Link
-                      href={`/hr/employees/${e._id}`}
-                      className="text-indigo-600"
-                    >
-                      Edit
-                    </Link>
-                  </td>
-                </tr>
-              );
-            })}
-            {!list.length && (
-              <tr>
-                <td colSpan={7} className="p-6 text-center text-gray-500">
-                  No employees yet.
-                </td>
-              </tr>
-            )}
-          </tbody>
-        </table>
+    <>
+      <PageHeader
+        title="Dashboard"
+        subtitle={`${d.company.name || "Company"} - payroll overview`}
+        actions={d.months.length > 0 && (
+          <select value={m} onChange={(e) => setM(e.target.value)} className={inputCls + " !w-48"}>
+            {[...d.months].reverse().map((x) => <option key={x._id} value={x._id}>{monthName(x._id)}</option>)}
+          </select>
+        )}
+      />
+
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+        <Stat label="Active employees" value={d.headcount.active} sub={`${d.headcount.left} left, ${d.headcount.invited} not yet activated`} />
+        <Stat tone="slate" label="Monthly salary commitment" value={short(d.commitment)} sub={`Gross, ${d.headcount.withSalary} employees with salary set`} />
+        <Stat tone="accent" label={cur ? `Net payout, ${shortMonth(cur._id)}` : "Net payout"} value={cur ? short(cur.net) : "-"} sub={cur ? `Gross ${short(cur.gross)}` : "No payslips generated yet"} />
+        <Stat tone="amber" label="Total employer cost (CTC)" value={cur ? short(cur.ctc) : "-"} sub={cur ? `Includes employer PF ${short(cur.pfR + cur.esiR)} and admin ${short(cur.adm)}` : undefined} />
       </div>
-    </Card>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-3">
+        <Card className="lg:col-span-2" title="Payroll trend" subtitle="Gross salary and net pay, last 6 months">
+          {trend.length ? <TrendChart data={trend} /> : <Empty title="No payroll data yet" text="Generate payslips from the Payroll page to see the trend." />}
+        </Card>
+        <Card title="Payroll status" subtitle={cur ? monthName(cur._id) : "Select a month"}>
+          {cur ? (
+            <div className="space-y-5">
+              {[["Payslips published", cur.pub, "bg-brand-600"], ["Salary credited", cur.paid, "bg-accent-500"], ["PF deposited", cur.pfDone, "bg-amber-500"]].map(([t, v, c]) => (
+                <div key={t as string}>
+                  <p className="mb-1.5 text-xs font-medium text-slate-600">{t as string}</p>
+                  <Progress value={v as number} total={cur.n} cls={c as string} />
+                </div>
+              ))}
+            </div>
+          ) : <Empty title="Nothing to show" />}
+        </Card>
+      </div>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-2">
+        <Card title="Pay bands" subtitle="Current monthly gross of active employees">
+          <StackBar parts={keys.map((k) => ({ value: d.bands[k].count, cls: dot[k], label: label[k] }))} />
+          <div className="mt-4 divide-y divide-slate-100">
+            {keys.map((k) => (
+              <div key={k} className="flex items-center justify-between gap-3 py-3">
+                <div className="flex items-center gap-3">
+                  <i className={`h-2.5 w-2.5 rounded-sm ${dot[k]}`} />
+                  <div>
+                    <p className="text-sm font-medium text-slate-900">{label[k]}</p>
+                    <p className="text-xs text-slate-500">{range[k]}</p>
+                  </div>
+                </div>
+                <div className="text-right">
+                  <p className="text-sm font-semibold text-slate-900">{d.bands[k].count} <span className="font-normal text-slate-500">({Math.round((d.bands[k].count / pay) * 100)}%)</span></p>
+                  <p className="text-xs text-slate-500">{short(d.bands[k].amount)} per month</p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </Card>
+        <Card title="Cost by department" subtitle="Monthly gross commitment">
+          {d.depts.length ? (
+            <div className="space-y-4">
+              {d.depts.slice(0, 7).map((x) => (
+                <div key={x.name}>
+                  <div className="mb-1 flex justify-between text-xs">
+                    <span className="font-medium text-slate-700">{x.name} <span className="font-normal text-slate-400">({x.count})</span></span>
+                    <span className="text-slate-500">{short(x.amount)}</span>
+                  </div>
+                  <div className="h-2 overflow-hidden rounded-full bg-slate-100"><div className="h-full rounded-full bg-brand-500" style={{ width: `${(x.amount / maxDept) * 100}%` }} /></div>
+                </div>
+              ))}
+            </div>
+          ) : <Empty title="No department data" text="Add a department on each employee to see this." />}
+        </Card>
+      </div>
+
+      <div className="mt-6 grid gap-6 lg:grid-cols-3">
+        <Card className="lg:col-span-2" flush title="Highest paid" subtitle="Top 5 by monthly gross">
+          {d.top.length ? (
+            <table className="w-full text-left text-sm">
+              <thead className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">
+                <tr><th className="px-5 py-2.5">#</th><th>Employee</th><th className="hidden sm:table-cell">Role</th><th className="text-right">Monthly gross</th><th className="px-5 text-right">Band</th></tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {d.top.map((t, i) => (
+                  <tr key={t.id}>
+                    <td className="px-5 py-3 text-slate-400">{i + 1}</td>
+                    <td><div className="flex items-center gap-3"><Avatar name={t.name} /><div><p className="font-medium text-slate-900">{t.name}</p><p className="text-xs text-slate-500">{t.eid}</p></div></div></td>
+                    <td className="hidden text-slate-600 sm:table-cell">{[t.desig, t.dept].filter(Boolean).join(", ") || "-"}</td>
+                    <td className="text-right font-semibold text-slate-900">{inr(t.gross)}</td>
+                    <td className="px-5 text-right"><Badge tone={tone[t.band]}>{label[t.band]}</Badge></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          ) : <Empty title="No salaries set yet" />}
+        </Card>
+        <Card title="Statutory and deductions" subtitle={cur ? monthName(cur._id) : undefined}>
+          {cur ? (
+            <dl className="divide-y divide-slate-100 text-sm">
+              {[["Employee PF", cur.pfE], ["Employer PF", cur.pfR], ["ESIC (employee + employer)", cur.esiE + cur.esiR], ["Professional tax", cur.ptax], ["Admin charges", cur.adm], ["Advances recovered", cur.adv]].map(([k, v]) => (
+                <div key={k as string} className="flex justify-between py-2.5"><dt className="text-slate-600">{k as string}</dt><dd className="font-medium text-slate-900">{inr(v as number)}</dd></div>
+              ))}
+            </dl>
+          ) : <Empty title="Nothing to show" />}
+        </Card>
+      </div>
+    </>
   );
 }

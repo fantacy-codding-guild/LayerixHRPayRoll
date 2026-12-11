@@ -13,6 +13,7 @@ export const GET = handler(async () => {
 export const PUT = handler(async (req: Request) => {
   const u = await requireUser("hr");
   const d = await body(req, companyZ);
+  if (d.bandHigh <= d.bandLow) throw new HttpError(400, "High band limit must be above the Low band limit");
   await db();
   const c = await Company.findByIdAndUpdate(u.cid, d, { new: true });
   if (!c) throw new HttpError(404, "Company not found");

@@ -1,4 +1,2 @@
 import EmployeeForm from "../../../../components/EmployeeForm";
-export default function Page() {
-  return <EmployeeForm />;
-}
+export default function Page() { return <EmployeeForm />; }
