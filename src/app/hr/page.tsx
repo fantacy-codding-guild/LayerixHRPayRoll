@@ -1,9 +1,10 @@
 "use client";
 import { useEffect, useMemo, useState } from "react";
-import { api } from "../../lib/client";
-import { Avatar, Badge, Card, Empty, Msg, PageHeader, Stat, inputCls } from "../../components/ui";
-import { Progress, StackBar, TrendChart } from "../../components/charts";
-import { inr, monthName, short, shortMonth } from "../../lib/fmt";
+import { api } from "@/lib/client";
+import { Avatar, Badge, Card, Empty, Msg, PageHeader, Stat, inputCls } from "@/components/ui";
+import { Progress, StackBar, TrendChart } from "@/components/charts";
+import StorageCard from "@/components/StorageCard";
+import { inr, monthName, short, shortMonth } from "@/lib/fmt";
 
 type Mo = { _id: string; gross: number; net: number; ctc: number; pfE: number; pfR: number; esiE: number; esiR: number; ptax: number; adv: number; adm: number; n: number; pub: number; paid: number; pfDone: number };
 type BandKey = "high" | "medium" | "low";
@@ -150,6 +151,7 @@ export default function Dashboard() {
           ) : <Empty title="Nothing to show" />}
         </Card>
       </div>
+      <StorageCard />
     </>
   );
 }
