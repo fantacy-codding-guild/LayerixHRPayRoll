@@ -1,8 +1,8 @@
 "use client";
 import { ReactNode, useState } from "react";
-import { Avatar, Badge, Card, Msg, PageHeader } from "../../../components/ui";
-import { fmtDate, inr } from "../../../lib/fmt";
-import { useMe } from "../../../lib/useMe";
+import { Avatar, Badge, Card, Msg, PageHeader } from "@/components/ui";
+import { fmtDate, inr } from "@/lib/fmt";
+import { useMe } from "@/lib/useMe";
 
 function Row({ k, v }: { k: string; v?: ReactNode }) {
   return (

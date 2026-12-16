@@ -1,9 +1,9 @@
 import { z } from "zod";
-import { db } from "../../../../lib/db";
-import { User } from "../../../../lib/models";
-import { handler, body, ok } from "../../../../lib/api";
-import { requireUser } from "../../../../lib/auth";
-import { cleanEmp } from "../../../../lib/import";
+import { db } from "@/lib/db";
+import { User } from "@/lib/models";
+import { handler, body, ok } from "@/lib/api";
+import { requireUser } from "@/lib/auth";
+import { cleanEmp } from "@/lib/import";
 
 const bodyZ = z.object({
   dryRun: z.boolean().default(false),

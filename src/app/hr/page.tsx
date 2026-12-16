@@ -11,6 +11,7 @@ type BandKey = "high" | "medium" | "low";
 type Data = {
   company: { name: string; bandLow: number; bandHigh: number };
   headcount: { active: number; left: number; invited: number; withSalary: number };
+  lastBackup?: string | null;
   commitment: number;
   bands: Record<BandKey, { count: number; amount: number }>;
   top: { id: string; name: string; eid?: string; desig?: string; dept?: string; gross: number; band: BandKey }[];
@@ -57,6 +58,12 @@ export default function Dashboard() {
         )}
       />
 
+      {d.lastBackup !== undefined && (!d.lastBackup || Date.now() - new Date(d.lastBackup).getTime() > 30 * 86400e3) && (
+        <p className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
+          <span>{d.lastBackup ? "Your last backup is more than 30 days old." : "You have never downloaded a backup."} The free database plan does not back up your data.</span>
+          <a href="/api/backup" className="font-semibold underline">Download backup now</a>
+        </p>
+      )}
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="Active employees" value={d.headcount.active} sub={`${d.headcount.left} left, ${d.headcount.invited} not yet activated`} />
         <Stat tone="slate" label="Monthly salary commitment" value={short(d.commitment)} sub={`Gross, ${d.headcount.withSalary} employees with salary set`} />

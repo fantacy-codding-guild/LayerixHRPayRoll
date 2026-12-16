@@ -1,7 +1,7 @@
-import { db } from "../../../lib/db";
-import { Company, Payslip, User } from "../../../lib/models";
-import { handler, ok } from "../../../lib/api";
-import { requireStaff } from "../../../lib/auth";
+import { db } from "@/lib/db";
+import { Company, Payslip, User } from "@/lib/models";
+import { handler, ok } from "@/lib/api";
+import { requireStaff } from "@/lib/auth";
 
 // Numbers for the HR / MD dashboard
 export const GET = handler(async () => {
@@ -45,6 +45,7 @@ export const GET = handler(async () => {
     company: { name: co?.name ?? "", bandLow: low, bandHigh: high },
     role: u.role,
     headcount: { active: act.length, left: emps.length - act.length, invited: act.filter((e) => !e.active).length, withSalary: paid.length },
+    lastBackup: co?.lastBackup ?? null,
     commitment: paid.reduce((s, e) => s + gross(e), 0),
     bands,
     top,

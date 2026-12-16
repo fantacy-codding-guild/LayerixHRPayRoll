@@ -16,6 +16,29 @@ const companySchema = new Schema(
     adminPct: { type: Number, default: 1 },      // admin charges = this % of basic salary
     bandLow: { type: Number, default: 25000 },   // monthly gross below this = Low band
     bandHigh: { type: Number, default: 60000 },  // monthly gross at/above this = High band
+    branches: [String],
+    departments: [String],
+    weeklyOff: { type: [Number], default: [0] }, // 0 = Sunday ... 6 = Saturday
+    holidays: [new Schema({ d: String, n: String, br: String }, { _id: false })], // br empty = all branches
+    leaveTypes: [new Schema({ c: String, n: String, q: Number, p: String }, { _id: false })], // p = cl | ml | lop | none
+    components: [new Schema({ k: String, n: String, t: String }, { _id: false })], // t = e (earning) | d (deduction)
+    mail: {
+      financeEmail: String, cc: String, fromName: String,
+      invite: { type: Boolean, default: true }, published: { type: Boolean, default: true }, approvals: { type: Boolean, default: true },
+      escalateDays: { type: Number, default: 3 },
+    },
+    policy: {
+      claimDays: { type: Number, default: 30 },   // reimbursement must be claimed within N days of the bill
+      billAbove: { type: Number, default: 500 },  // bill number mandatory above this amount
+      loanMultiple: { type: Number, default: 3 }, // max loan = N x monthly gross
+      loanMonths: { type: Number, default: 24 },
+      attDays: { type: Number, default: 2 },      // employee can mark/edit attendance N days back
+      mgrDays: { type: Number, default: 7 },      // manager can fill missed days up to N days back
+    },
+    lockedMonths: [String],
+    lastBackup: Date,
+    autoSync: { type: Boolean, default: true },  // fill LOP / leave from attendance when generating payslips
+    tdsAuto: { type: Boolean, default: false },  // suggest TDS automatically (verify with your CA first)
   },
   opts
 );
@@ -41,6 +64,14 @@ const userSchema = new Schema(
     pf: { type: Boolean, default: true },
     esic: { type: Boolean, default: false },
     photo: String, // ~3-4 KB 96x96 JPEG data URL
+    branch: String,
+    mgr: Schema.Types.ObjectId,   // reports to
+    mscope: String,               // manager access: "" | "dept" | "branch" (direct reports are always visible)
+    fin: { type: Boolean, default: false },    // finance access: sees approved payments, marks them paid
+    seeSal: { type: Boolean, default: false }, // manager may see team salary
+    extras: [new Schema({ k: String, a: Number }, { _id: false })], // fixed monthly custom pay components
+    tv: { type: Number, default: 0 }, // session version: bumped on password change
+    tax: { fy: String, regime: String, d80c: Number, d80d: Number, rent: Number, hli: Number, nps: Number, oth: Number, at: Date },
   },
   opts
 );
@@ -54,6 +85,8 @@ const slipSchema = new Schema(
     basic: Number, hra: Number, ta: Number, sp: Number, gross: Number,
     pfE: Number, esiE: Number, ptax: Number, adv: Number, net: Number,
     pfR: Number, esiR: Number, adm: Number, ctc: Number,
+    emi: Number, tds: Number, exE: Number, exD: Number,
+    ex: [new Schema({ n: String, t: String, a: Number }, { _id: false })], // custom components on this payslip
     payDate: String, paid: { type: Boolean, default: false },
     pfDate: String, pfDone: { type: Boolean, default: false },
     pub: { type: Boolean, default: false },
@@ -63,8 +96,58 @@ const slipSchema = new Schema(
 slipSchema.index({ uid: 1, m: 1 }, { unique: true });
 slipSchema.index({ cid: 1, m: 1 });
 
+const stepSchema = new Schema({ r: String, st: { type: String, default: "pending" }, by: Schema.Types.ObjectId, bn: String, at: Date, nt: String }, { _id: false });
+const cmSchema = new Schema({ by: Schema.Types.ObjectId, bn: String, at: { type: Date, default: Date.now }, t: String, hr: Boolean }, { _id: false });
+
+// One collection for every approval workflow: leave, reimbursement, loan/advance, help desk
+const reqSchema = new Schema(
+  {
+    cid: Schema.Types.ObjectId, uid: Schema.Types.ObjectId,
+    ty: String, // leave | reimb | loan | help
+    st: { type: String, default: "pending" }, // pending | approved | rejected | cancelled | paid | open | answered | closed
+    d: Schema.Types.Mixed,
+    steps: [stepSchema], cm: [cmSchema],
+    pay: { ref: String, on: String, batch: Schema.Types.ObjectId },
+  },
+  { versionKey: false, timestamps: true }
+);
+reqSchema.index({ cid: 1, st: 1 });
+reqSchema.index({ uid: 1, ty: 1 });
+
+const attSchema = new Schema(
+  { cid: Schema.Types.ObjectId, uid: Schema.Types.ObjectId, d: String, s: String, tin: String, tout: String, by: Schema.Types.ObjectId, bn: String, why: String },
+  { versionKey: false }
+);
+attSchema.index({ uid: 1, d: 1 }, { unique: true });
+attSchema.index({ cid: 1, d: 1 });
+
+const annSchema = new Schema(
+  { cid: Schema.Types.ObjectId, t: String, b: String, by: Schema.Types.ObjectId, bn: String, pin: Boolean, at: { type: Date, default: Date.now } },
+  { versionKey: false }
+);
+
+// Audit trail, auto-deleted after 400 days to protect the free-tier storage
+const auditSchema = new Schema(
+  { cid: Schema.Types.ObjectId, by: Schema.Types.ObjectId, bn: String, a: String, e: String, r: String, sm: String, at: { type: Date, default: Date.now, expires: 60 * 60 * 24 * 400 } },
+  { versionKey: false }
+);
+auditSchema.index({ cid: 1, at: -1 });
+
+const batchSchema = new Schema(
+  { cid: Schema.Types.ObjectId, no: Number, items: [Schema.Types.ObjectId], total: Number, by: Schema.Types.ObjectId, bn: String,
+    st: { type: String, default: "sent" }, ref: String, on: String, at: { type: Date, default: Date.now } },
+  { versionKey: false }
+);
+batchSchema.index({ cid: 1, no: -1 });
+
 export const Company = models.Company || model("Company", companySchema);
 export const User = models.User || model("User", userSchema);
 export const Payslip = models.Payslip || model("Payslip", slipSchema);
+export const Req = models.Req || model("Req", reqSchema);
+export const Att = models.Att || model("Att", attSchema);
+export const Ann = models.Ann || model("Ann", annSchema);
+export const Audit = models.Audit || model("Audit", auditSchema);
+export const Batch = models.Batch || model("Batch", batchSchema);
 
 export const SAFE = "-pw -otp -otpExp -otpTries -otpAt -fails -lockTo";
+export const LIST_SAFE = SAFE + " -photo -pan -acc -tax -extras"; // heavy or decrypted fields kept out of list queries

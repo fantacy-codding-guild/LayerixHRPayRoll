@@ -14,6 +14,14 @@ const P: Record<string, string> = {
   search: "M21 21l-4.35-4.35 M11 19a8 8 0 1 0 0-16 8 8 0 0 0 0 16z",
   x: "M18 6L6 18 M6 6l12 12",
   check: "M20 6L9 17l-5-5",
+  calendar: "M3 5h18v16H3z M3 10h18 M8 3v4 M16 3v4",
+  clock: "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18z M12 7v5l3 2",
+  chat: "M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z",
+  megaphone: "M3 11v2a1 1 0 0 0 1 1h3l5 4V6L7 10H4a1 1 0 0 0-1 1z M16 8a5 5 0 0 1 0 8",
+  inbox: "M9 5H7a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7a2 2 0 0 0-2-2h-2 M9 5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v0a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2z M9 12l2 2 4-4",
+  chart: "M4 20V10 M10 20V4 M16 20v-7 M22 20H2",
+  sliders: "M4 21v-7 M4 10V3 M12 21v-9 M12 8V3 M20 21v-5 M20 12V3 M1 14h6 M9 8h6 M17 16h6",
+  lock: "M5 11h14v10H5z M8 11V7a4 4 0 0 1 8 0v4",
 };
 export type IconName = keyof typeof P;
 

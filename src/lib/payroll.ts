@@ -1,28 +1,37 @@
+import { addMonths, dayOfWeek, monthDays, monthsBetween } from "./dates";
+
 export type Struct = { basic?: number; hra?: number; ta?: number; sp?: number; pf?: boolean; esic?: boolean };
+export type Ex = { n: string; t: "e" | "d"; a: number };
+export type CalcIn = { wd: number; lop: number; adv?: number; ptax?: number; emi?: number; tds?: number; ceiling: boolean; adminPct?: number; ex?: Ex[] };
 
 /**
- * Indian payroll maths (all amounts in whole rupees).
+ * Indian payroll maths (whole rupees).
  * - Payable days = working days - LOP (casual/medical leave are paid)
- * - PF: employee 12% of PF wage (basic, capped at Rs 15,000 if company.pfCeiling)
- * - Employer PF 12% (EPF 3.67% + EPS 8.33%); admin charges = adminPct % (default 1%) of the earned BASIC salary
- * - ESIC (only if employee flagged and gross <= Rs 21,000): employee 0.75%, employer 3.25%, rounded UP
+ * - PF: employee 12% of PF wage (basic, capped at Rs 15,000 if company.pfCeiling); employer 12% (EPF 3.67% + EPS 8.33%)
+ * - Admin charges = adminPct % (default 1%) of earned basic
+ * - ESIC (only if flagged and gross <= Rs 21,000): employee 0.75%, employer 3.25%, rounded up
+ * - Custom components (bonus, arrears, other deductions) are added to gross / deducted as entered (not pro-rated)
  */
-export function compute(s: Struct, wd: number, lop: number, adv: number, ptax: number, ceiling: boolean, adminPct = 1) {
-  const pd = Math.max(0, Math.round((wd - lop) * 10) / 10);
-  const f = wd > 0 ? pd / wd : 0;
+export function compute(s: Struct, o: CalcIn) {
+  const pd = Math.max(0, Math.round((o.wd - o.lop) * 10) / 10);
+  const f = o.wd > 0 ? pd / o.wd : 0;
   const r = (v?: number) => Math.round((v || 0) * f);
   const basic = r(s.basic), hra = r(s.hra), ta = r(s.ta), sp = r(s.sp);
-  const gross = basic + hra + ta + sp;
-  const pfWage = s.pf === false ? 0 : ceiling ? Math.min(basic, 15000) : basic;
+  const ex = o.ex ?? [];
+  const exE = ex.filter((x) => x.t === "e").reduce((a, x) => a + (x.a || 0), 0);
+  const exD = ex.filter((x) => x.t === "d").reduce((a, x) => a + (x.a || 0), 0);
+  const gross = basic + hra + ta + sp + exE;
+  const pfWage = s.pf === false ? 0 : o.ceiling ? Math.min(basic, 15000) : basic;
   const pfE = Math.round(pfWage * 0.12);
   const pfR = pfE;
-  const adm = Math.round((basic * adminPct) / 100);
+  const adm = Math.round((basic * (o.adminPct ?? 1)) / 100);
   const esiOn = !!s.esic && gross > 0 && gross <= 21000;
   const esiE = esiOn ? Math.ceil(gross * 0.0075) : 0;
   const esiR = esiOn ? Math.ceil(gross * 0.0325) : 0;
-  const net = gross - pfE - esiE - ptax - adv;
+  const adv = o.adv || 0, ptax = o.ptax || 0, emi = o.emi || 0, tds = o.tds || 0;
+  const net = gross - pfE - esiE - ptax - adv - emi - tds - exD;
   const ctc = gross + pfR + esiR + adm;
-  return { pd, basic, hra, ta, sp, gross, pfE, esiE, pfR, esiR, adm, net, ctc };
+  return { pd, basic, hra, ta, sp, gross, pfE, esiE, pfR, esiR, adm, net, ctc, exE, exD };
 }
 
 export const daysInMonth = (m: string) => {
@@ -34,8 +43,7 @@ export const daysInMonth = (m: string) => {
 export const nextMonthDate = (m: string, day: number) => {
   const [y, mo] = m.split("-").map(Number);
   const last = new Date(Date.UTC(y, mo + 1, 0)).getUTCDate();
-  const d = new Date(Date.UTC(y, mo, Math.min(day, last)));
-  return d.toISOString().slice(0, 10);
+  return new Date(Date.UTC(y, mo, Math.min(day, last))).toISOString().slice(0, 10);
 };
 
 // Who is paid in month m: active employees with a salary, plus people who left during/after that month
@@ -45,3 +53,64 @@ export const payrollFilter = (cid: unknown, m: string, needBasic = true) => ({
   ...(needBasic ? { basic: { $gt: 0 } } : {}),
   $or: [{ exited: { $ne: true } }, { lwd: { $gte: `${m}-01` } }],
 });
+
+// ---------- loans: EMI for a month ----------
+type LoanLike = { d?: { amt?: number; months?: number; emi?: number; start?: string }; st?: string };
+export function emiForMonth(l: LoanLike, m: string) {
+  const d = l.d;
+  if (!d || l.st !== "paid" || !d.start || !d.months || !d.amt) return 0;
+  const i = monthsBetween(d.start, m);
+  if (i < 0 || i >= d.months) return 0;
+  const emi = d.emi || Math.ceil(d.amt / d.months);
+  return i === d.months - 1 ? d.amt - emi * (d.months - 1) : emi;
+}
+export const loanOutstanding = (l: LoanLike, upToMonth: string) => {
+  const d = l.d;
+  if (!d || l.st !== "paid" || !d.start || !d.months || !d.amt) return 0;
+  let rec = 0;
+  for (let i = 0; i < d.months; i++) { const m = addMonths(d.start, i); if (m <= upToMonth) rec += emiForMonth(l, m); }
+  return Math.max(0, d.amt - rec);
+};
+
+// ---------- attendance + leave -> LOP / CL / ML ----------
+export type Leave = { from: string; to: string; half?: string; p: string }; // p = cl | ml | lop | none
+export type AttRec = { d: string; s: string };
+
+/**
+ * Working days = every day except weekly offs and holidays. For each working day up to `today`:
+ *  - covered by approved leave -> counted as that leave type (half-day leave = 0.5)
+ *  - attendance P / WFH / CS -> present, HD -> half day LOP, A -> LOP
+ *  - nothing marked -> LOP (unmarked)
+ * Days before joining and after the last working day are LOP too.
+ */
+export function monthSummary(m: string, o: { weeklyOff: number[]; holidays: string[]; att: AttRec[]; leaves: Leave[]; today: string; doj?: string; lwd?: string }) {
+  const attOf = new Map(o.att.map((a) => [a.d, a.s]));
+  const hol = new Set(o.holidays);
+  const out = { lop: 0, cl: 0, ml: 0, unmarked: [] as string[] };
+  for (const d of monthDays(m)) {
+    if ((o.doj && d < o.doj) || (o.lwd && d > o.lwd)) { out.lop += 1; continue; }
+    if (o.weeklyOff.includes(dayOfWeek(d)) || hol.has(d)) continue;
+    if (d > o.today) continue;
+    const lv = o.leaves.find((l) => d >= l.from && d <= l.to);
+    const half = lv && lv.half && lv.from === lv.to;
+    const s = attOf.get(d);
+    if (lv && !half) { if (lv.p === "cl") out.cl += 1; else if (lv.p === "ml") out.ml += 1; else if (lv.p === "lop") out.lop += 1; continue; }
+    if (lv && half) { if (lv.p === "cl") out.cl += 0.5; else if (lv.p === "ml") out.ml += 0.5; else if (lv.p === "lop") out.lop += 0.5; if (!s || s === "A") out.lop += 0.5; continue; }
+    if (s === "P" || s === "WFH" || s === "CS") continue;
+    if (s === "HD") { out.lop += 0.5; continue; }
+    out.lop += 1;
+    if (!s) out.unmarked.push(d);
+  }
+  return out;
+}
+
+// working days of a leave request (excludes weekly offs and holidays; half day = 0.5)
+export function leaveDays(from: string, to: string, half: string | undefined, weeklyOff: number[], holidays: string[]) {
+  const hol = new Set(holidays);
+  let n = 0;
+  for (let d = from; d <= to; d = new Date(new Date(d + "T00:00:00Z").getTime() + 86400e3).toISOString().slice(0, 10)) {
+    if (!weeklyOff.includes(dayOfWeek(d)) && !hol.has(d)) n++;
+    if (n > 366) break;
+  }
+  return half && from === to && n === 1 ? 0.5 : n;
+}

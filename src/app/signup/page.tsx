@@ -2,27 +2,30 @@
 import Link from "next/link";
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
-import { api } from "../../lib/client";
-import { AuthShell, Btn, Input, Msg } from "../../components/ui";
-import { CompanyFields, emptyCo } from "../../components/CompanyFields";
+import { api } from "@/lib/client";
+import { AuthShell, Btn, Input, Msg } from "@/components/ui";
+import { useSubmit } from "@/components/hooks";
+import { CompanyFields, emptyCo } from "@/components/CompanyFields";
 
 export default function Signup() {
   const r = useRouter();
   const [co, setCo] = useState(emptyCo);
   const [hr, setHr] = useState({ hrName: "", email: "", password: "" });
   const [err, setErr] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { run, busy } = useSubmit();
 
-  async function go(e: FormEvent) {
+  const go = (e: FormEvent) => {
     e.preventDefault();
-    setBusy(true); setErr("");
-    try {
-      await api("/api/auth/signup", "POST", { ...co, ...hr });
-      r.replace("/hr");
-      r.refresh();
-    } catch (x) { setErr((x as Error).message); }
-    setBusy(false);
-  }
+    return run(async () => {
+      setErr("");
+      try {
+        await api("/api/auth/signup", "POST", { ...co, ...hr });
+        r.replace("/hr");
+        r.refresh();
+        await new Promise((res) => setTimeout(res, 1500));
+      } catch (x) { setErr((x as Error).message); }
+    });
+  };
 
   return (
     <AuthShell wide title="Set up your company" subtitle="Enter the company details and create the first HR administrator account.">

@@ -1,8 +1,8 @@
-import { db } from "../../../../lib/db";
-import { User, SAFE } from "../../../../lib/models";
-import { handler } from "../../../../lib/api";
-import { requireUser } from "../../../../lib/auth";
-import { tableResponse } from "../../../../lib/table";
+import { db } from "@/lib/db";
+import { User, SAFE } from "@/lib/models";
+import { handler } from "@/lib/api";
+import { requireUser } from "@/lib/auth";
+import { tableResponse } from "@/lib/table";
 
 // Column names match the employee import template, so an export can be edited and re-imported
 const HEAD = ["Name", "Email", "Employee ID", "Designation", "Department", "Location", "Date of Joining", "Date of Birth", "Mobile",

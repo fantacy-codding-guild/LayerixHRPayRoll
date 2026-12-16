@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
-import ImportWizard, { Field } from "../../../../components/ImportWizard";
-import { PageHeader, btnCls } from "../../../../components/ui";
+import ImportWizard, { Field } from "@/components/ImportWizard";
+import { PageHeader, btnCls } from "@/components/ui";
 
 const fields: Field[] = [
   { key: "name", label: "Name", required: true, aliases: ["employee name", "full name"] },

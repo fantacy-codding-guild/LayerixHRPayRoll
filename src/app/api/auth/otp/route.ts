@@ -1,16 +1,18 @@
 import { randomInt } from "crypto";
 import { z } from "zod";
-import { db } from "./../../../../lib/db";
-import { Company, User } from "./../../../../lib/models";
-import { handler, body, ok, HttpError } from "./../../../../lib/api";
-import { emailZ } from "./../../../../lib/validate";
-import { hmac } from "./../../../../lib/crypto";
-import { sendOtp } from "./../../../../lib/mail";
+import { db } from "@/lib/db";
+import { Company, User } from "@/lib/models";
+import { handler, body, ok, HttpError } from "@/lib/api";
+import { emailZ } from "@/lib/validate";
+import { hmac } from "@/lib/crypto";
+import { sendOtp } from "@/lib/mail";
+import { ipOf, limited } from "@/lib/ratelimit";
 
 // Used for BOTH first-time activation (employee added by HR) and forgot password.
 // Always answers ok so it can't be used to discover which emails exist.
 export const POST = handler(async (req: Request) => {
   const { email } = await body(req, z.object({ email: emailZ }));
+  if (limited(`otp:${ipOf(req)}`, 15, 600_000)) throw new HttpError(429, "Too many code requests. Try again in a few minutes.");
   await db();
   const u = await User.findOne({ email });
   if (u && !u.exited && (!u.otpAt || Date.now() - u.otpAt > 60000)) {

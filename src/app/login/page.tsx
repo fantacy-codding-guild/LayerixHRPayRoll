@@ -2,26 +2,29 @@
 import Link from "next/link";
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
-import { api } from "../../lib/client";
-import { AuthShell, Btn, Input, Msg } from "../../components/ui";
+import { api } from "@/lib/client";
+import { AuthShell, Btn, Input, Msg } from "@/components/ui";
+import { useSubmit } from "@/components/hooks";
 
 export default function Login() {
   const r = useRouter();
   const [email, setEmail] = useState("");
   const [pw, setPw] = useState("");
   const [err, setErr] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { run, busy } = useSubmit();
 
-  async function go(e: FormEvent) {
+  const go = (e: FormEvent) => {
     e.preventDefault();
-    setBusy(true); setErr("");
-    try {
-      const j = await api<{ role: string }>("/api/auth/login", "POST", { email, password: pw });
-      r.replace(j.role === "emp" ? "/me" : "/hr");
-      r.refresh();
-    } catch (x) { setErr((x as Error).message); }
-    setBusy(false);
-  }
+    return run(async () => {
+      setErr("");
+      try {
+        const j = await api<{ role: string }>("/api/auth/login", "POST", { email, password: pw });
+        r.replace(j.role === "emp" ? "/me" : "/hr");
+        r.refresh();
+        await new Promise((res) => setTimeout(res, 1500)); // keep the button locked while the page changes
+      } catch (x) { setErr((x as Error).message); }
+    });
+  };
 
   return (
     <AuthShell title="Sign in" subtitle="Use the email your HR team registered for you.">

@@ -1,17 +1,25 @@
 "use client";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { ReactNode, useState } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import { Avatar, Logo } from "./ui";
 import { Icon, IconName } from "./icons";
+import { api } from "@/lib/client";
 
-export type NavItem = { href: string; label: string; icon: IconName };
+export type NavEntry = { section: string } | { href: string; label: string; icon: IconName; badge?: boolean };
 
-export default function Shell({ name, roleLabel, nav, children }: { name: string; roleLabel: string; nav: NavItem[]; children: ReactNode }) {
+export default function Shell({ name, roleLabel, nav, securityHref, children }: { name: string; roleLabel: string; nav: NavEntry[]; securityHref: string; children: ReactNode }) {
   const path = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  const [count, setCount] = useState(0);
+  const wantsBadge = nav.some((n) => "badge" in n && n.badge);
   const active = (h: string) => (h === "/hr" || h === "/me" ? path === h : path === h || path.startsWith(h + "/"));
+
+  useEffect(() => {
+    if (!wantsBadge) return;
+    api<{ n: number }>("/api/approvals/count").then((r) => setCount(r.n)).catch(() => {});
+  }, [wantsBadge, path]);
 
   async function logout() {
     await fetch("/api/auth/logout", { method: "POST" });
@@ -22,27 +30,29 @@ export default function Shell({ name, roleLabel, nav, children }: { name: string
   const sidebar = (
     <div className="flex h-full flex-col bg-white">
       <div className="border-b border-slate-100 px-5 py-5"><Logo className="h-11" /></div>
-      <nav className="flex-1 space-y-1 px-3 py-4">
-        <p className="px-3 pb-2 text-[11px] font-semibold uppercase tracking-wider text-slate-400">Menu</p>
-        {nav.map((n) => (
-          <Link key={n.href} href={n.href} onClick={() => setOpen(false)}
-            className={`flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm font-medium transition ${
-              active(n.href) ? "bg-brand-50 text-brand-700" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"
-            }`}>
-            <Icon name={n.icon} className={`h-[18px] w-[18px] ${active(n.href) ? "text-brand-600" : "text-slate-400"}`} />
-            {n.label}
-          </Link>
-        ))}
+      <nav className="flex-1 overflow-y-auto px-3 py-3">
+        {nav.map((n, i) =>
+          "section" in n ? (
+            <p key={i} className="px-3 pb-1.5 pt-4 text-[11px] font-semibold uppercase tracking-wider text-slate-400 first:pt-1">{n.section}</p>
+          ) : (
+            <Link key={n.href} href={n.href} onClick={() => setOpen(false)}
+              className={`mb-0.5 flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${active(n.href) ? "bg-brand-50 text-brand-700" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"}`}>
+              <Icon name={n.icon} className={`h-[18px] w-[18px] ${active(n.href) ? "text-brand-600" : "text-slate-400"}`} />
+              <span className="flex-1">{n.label}</span>
+              {n.badge && count > 0 && <span className="rounded-full bg-red-500 px-1.5 text-[11px] font-semibold text-white">{count}</span>}
+            </Link>
+          )
+        )}
       </nav>
       <div className="border-t border-slate-100 p-3">
         <div className="flex items-center gap-3 rounded-lg px-2 py-2">
           <Avatar name={name} />
-          <div className="min-w-0 flex-1">
-            <p className="truncate text-sm font-medium text-slate-900">{name}</p>
-            <p className="truncate text-xs text-slate-500">{roleLabel}</p>
-          </div>
+          <div className="min-w-0 flex-1"><p className="truncate text-sm font-medium text-slate-900">{name}</p><p className="truncate text-xs text-slate-500">{roleLabel}</p></div>
         </div>
-        <button onClick={logout} className="mt-1 flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-red-50 hover:text-red-600">
+        <Link href={securityHref} onClick={() => setOpen(false)} className="mt-1 flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-slate-50">
+          <Icon name="lock" className="h-[18px] w-[18px]" /> Security
+        </Link>
+        <button onClick={logout} className="flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm text-slate-600 hover:bg-red-50 hover:text-red-600">
           <Icon name="logout" className="h-[18px] w-[18px]" /> Sign out
         </button>
       </div>
@@ -65,9 +75,7 @@ export default function Shell({ name, roleLabel, nav, children }: { name: string
           </div>
         </div>
       )}
-      <main className="lg:pl-64">
-        <div className="mx-auto max-w-7xl px-4 py-6 sm:px-8 sm:py-8">{children}</div>
-      </main>
+      <main className="lg:pl-64"><div className="mx-auto max-w-7xl px-4 py-6 sm:px-8 sm:py-8">{children}</div></main>
     </div>
   );
 }

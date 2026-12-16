@@ -9,6 +9,16 @@ const safe = (v: Cell) => {
   return v;
 };
 
+export async function tableBuffer(headers: string[], rows: Cell[][]) {
+  const wb = new ExcelJS.Workbook();
+  const ws = wb.addWorksheet("Sheet1");
+  ws.addRow(headers);
+  rows.forEach((r) => ws.addRow(r.map((v) => (v === null || v === undefined ? "" : v))));
+  ws.getRow(1).font = { bold: true };
+  ws.columns.forEach((c, i) => { c.width = Math.min(40, Math.max(10, headers[i].length + 2)); });
+  return Buffer.from(await wb.xlsx.writeBuffer());
+}
+
 /** Download response as .xlsx or .csv. Header labels match the import column names so a file can be exported, edited and re-imported. */
 export async function tableResponse(name: string, headers: string[], rows: Cell[][], format: "csv" | "xlsx") {
   if (format === "xlsx") {
@@ -41,5 +51,22 @@ export async function tableResponse(name: string, headers: string[], rows: Cell[
       "Content-Disposition": `attachment; filename="${name}.csv"`,
       "Cache-Control": "private, no-store",
     },
+  });
+}
+
+export type Sheet = { name: string; headers: string[]; rows: Cell[][] };
+/** One Excel workbook with several sheets (used for the full backup). */
+export async function workbookResponse(name: string, sheets: Sheet[]) {
+  const wb = new ExcelJS.Workbook();
+  for (const sh of sheets) {
+    const ws = wb.addWorksheet(sh.name.slice(0, 30));
+    ws.addRow(sh.headers);
+    sh.rows.forEach((r) => ws.addRow(r.map((v) => (v === null || v === undefined ? "" : v))));
+    ws.getRow(1).font = { bold: true };
+    ws.views = [{ state: "frozen", ySplit: 1 }];
+  }
+  const buf = await wb.xlsx.writeBuffer();
+  return new Response(buf as ArrayBuffer, {
+    headers: { "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "Content-Disposition": `attachment; filename="${name}.xlsx"`, "Cache-Control": "private, no-store" },
   });
 }

@@ -1,9 +1,9 @@
 "use client";
 import Link from "next/link";
 import { useState } from "react";
-import ImportWizard, { Field } from "../../../../components/ImportWizard";
-import { PageHeader, btnCls, inputCls } from "../../../../components/ui";
-import { monthName } from "../../../../lib/fmt";
+import ImportWizard, { Field } from "@/components/ImportWizard";
+import { PageHeader, btnCls, inputCls } from "@/components/ui";
+import { monthName } from "@/lib/fmt";
 
 const fields: Field[] = [
   { key: "eid", label: "Employee ID", aliases: ["emp id", "empid", "employee code", "emp code", "id"] },

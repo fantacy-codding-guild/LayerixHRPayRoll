@@ -1,8 +1,9 @@
-import { db } from "../../../../../lib/db";
-import { User } from "../../../../../lib/models";
-import { handler, body, ok, HttpError } from "../../../../../lib/api";
-import { statusZ } from "../../../../../lib/validate";
-import { requireUser } from "../../../../../lib/auth";
+import { db } from "@/lib/db";
+import { User } from "@/lib/models";
+import { handler, body, ok, HttpError } from "@/lib/api";
+import { statusZ } from "@/lib/validate";
+import { dropSession, requireUser } from "@/lib/auth";
+import { audit } from "@/lib/audit";
 
 // Mark an employee as left the company (login blocked, history kept) or bring them back
 export const POST = handler(async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
@@ -20,5 +21,7 @@ export const POST = handler(async (req: Request, { params }: { params: Promise<{
     e.lwd = undefined;
   }
   await e.save();
+  dropSession(String(e._id));
+  await audit(u, d.action === "left" ? "left" : "rejoin", "employee", e._id, d.action === "left" ? `${e.name} left on ${e.lwd}` : `${e.name} re-activated`);
   return ok();
 });

@@ -1,12 +1,12 @@
-import bcrypt from "bcryptjs";
 import { timingSafeEqual } from "crypto";
 import { z } from "zod";
-import { db } from "../../../../lib/db";
-import { User } from "../../../../lib/models";
-import { handler, body, ok, HttpError } from "../../../../lib/api";
-import { emailZ, pwZ } from "../../../../lib/validate";
-import { hmac } from "../../../../lib/crypto";
-import { setSession } from "../../../../lib/auth";
+import { db } from "@/lib/db";
+import { User } from "@/lib/models";
+import { handler, body, ok, HttpError } from "@/lib/api";
+import { emailZ, pwZ } from "@/lib/validate";
+import { hmac } from "@/lib/crypto";
+import { dropSession, setSession } from "@/lib/auth";
+import { hashPw } from "@/lib/password";
 
 export const POST = handler(async (req: Request) => {
   const { email, otp, password } = await body(
@@ -24,10 +24,12 @@ export const POST = handler(async (req: Request) => {
     await u.save();
     throw new HttpError(400, "Wrong code");
   }
-  u.pw = await bcrypt.hash(password, 10);
+  u.pw = await hashPw(password);
+  u.tv = (u.tv ?? 0) + 1; // signs out every other device
   u.active = true;
   u.otp = undefined; u.otpExp = undefined; u.otpTries = 0; u.fails = 0; u.lockTo = undefined;
   await u.save();
-  await setSession(String(u._id));
+  dropSession(String(u._id));
+  await setSession(String(u._id), u.tv);
   return ok({ role: u.role });
 });

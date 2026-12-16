@@ -1,19 +1,37 @@
 import { redirect } from "next/navigation";
-import { getUser } from "../../lib/auth";
-import Shell, { type NavItem } from "../../components/Shell";
+import { getUser } from "@/lib/auth";
+import Shell, { type NavEntry } from "@/components/Shell";
 
 export default async function HrLayout({ children }: { children: React.ReactNode }) {
   const u = await getUser();
   if (!u || u.role === "emp") redirect("/login");
   const hr = u.role === "hr";
-  const nav: NavItem[] = hr
+  const nav: NavEntry[] = hr
     ? [
         { href: "/hr", label: "Dashboard", icon: "dashboard" },
+        { section: "People" },
         { href: "/hr/employees", label: "Employees", icon: "users" },
-        { href: "/hr/payroll", label: "Payroll", icon: "payroll" },
+        { href: "/hr/directory", label: "Directory and org chart", icon: "company" },
         { href: "/hr/users", label: "Admin accounts", icon: "shield" },
-        { href: "/hr/company", label: "Company", icon: "company" },
+        { section: "Payroll" },
+        { href: "/hr/payroll", label: "Payroll", icon: "payroll" },
+        { href: "/hr/reports", label: "Statutory reports", icon: "chart" },
+        { href: "/hr/payments", label: "Payments", icon: "download" },
+        { section: "Requests" },
+        { href: "/hr/approvals", label: "Approvals and help desk", icon: "inbox", badge: true },
+        { section: "Time" },
+        { href: "/hr/attendance", label: "Attendance", icon: "clock" },
+        { href: "/hr/leave", label: "Leave and holidays", icon: "calendar" },
+        { section: "Company" },
+        { href: "/hr/announcements", label: "Announcements", icon: "megaphone" },
+        { href: "/hr/settings", label: "Settings", icon: "sliders" },
+        { href: "/hr/company", label: "Company details", icon: "company" },
+        { href: "/hr/audit", label: "Audit log", icon: "file" },
       ]
-    : [{ href: "/hr", label: "Dashboard", icon: "dashboard" }];
-  return <Shell name={u.name} roleLabel={hr ? "HR Administrator" : "Management"} nav={nav}>{children}</Shell>;
+    : [
+        { href: "/hr", label: "Dashboard", icon: "dashboard" },
+        { href: "/hr/reports", label: "Statutory reports", icon: "chart" },
+        { href: "/hr/directory", label: "Directory and org chart", icon: "company" },
+      ];
+  return <Shell name={u.name} roleLabel={hr ? "HR Administrator" : "Management"} nav={nav} securityHref="/hr/security">{children}</Shell>;
 }

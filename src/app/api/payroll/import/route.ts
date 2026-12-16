@@ -1,11 +1,13 @@
 import { z } from "zod";
-import { db } from "../../../../lib/db";
-import { Company, Payslip, User } from "../../../../lib/models";
-import { handler, body, ok, HttpError } from "../../../../lib/api";
-import { monthZ } from "../../../../lib/validate";
-import { requireUser } from "../../../../lib/auth";
-import { bool, normDate, num, str } from "../../../../lib/import";
-import { compute, daysInMonth, nextMonthDate, payrollFilter } from "../../../../lib/payroll";
+import { db } from "@/lib/db";
+import { Company, Payslip, User } from "@/lib/models";
+import { handler, body, ok, HttpError } from "@/lib/api";
+import { monthZ } from "@/lib/validate";
+import { requireUser } from "@/lib/auth";
+import { bool, normDate, num, str } from "@/lib/import";
+import { compute, daysInMonth, nextMonthDate, payrollFilter } from "@/lib/payroll";
+import { assertUnlocked } from "@/lib/workflow";
+import { audit } from "@/lib/audit";
 
 const bodyZ = z.object({
   m: monthZ,
@@ -24,6 +26,7 @@ export const POST = handler(async (req: Request) => {
   await db();
   const co = await Company.findById(u.cid);
   if (!co) throw new HttpError(404, "Company not found");
+  assertUnlocked(co, m);
 
   const emps = await User.find(payrollFilter(u.cid, m, false));
   const byEid = new Map(emps.filter((e) => e.eid).map((e) => [String(e.eid).toLowerCase(), e]));
@@ -74,7 +77,7 @@ export const POST = handler(async (req: Request) => {
       const merged = { wd: s.wd, lop: s.lop || 0, cl: s.cl || 0, ml: s.ml || 0, adv: s.adv || 0, ptax: s.ptax || 0, ...p } as Record<string, number>;
       if (merged.lop + merged.cl + merged.ml > merged.wd) return fail("leave + LOP days exceed working days");
       Object.assign(s, p);
-      if (changed) Object.assign(s, compute(emp, merged.wd, merged.lop, merged.adv, merged.ptax, co.pfCeiling, co.adminPct ?? 1));
+      if (changed) Object.assign(s, compute(emp, { wd: merged.wd, lop: merged.lop, adv: merged.adv, ptax: merged.ptax, emi: s.emi || 0, tds: s.tds || 0, ex: s.ex ?? [], ceiling: co.pfCeiling, adminPct: co.adminPct ?? 1 }));
       toSave.push(s);
       out.push({ row, status: "updated" });
     } else {
@@ -83,7 +86,7 @@ export const POST = handler(async (req: Request) => {
       if (v.lop + v.cl + v.ml > v.wd) return fail("leave + LOP days exceed working days");
       toCreate.push({
         uid: emp._id, cid: u.cid, m, wd: v.wd, lop: v.lop, cl: v.cl, ml: v.ml, adv: v.adv, ptax: v.ptax,
-        ...compute(emp, v.wd, v.lop, v.adv, v.ptax, co.pfCeiling, co.adminPct ?? 1),
+        ...compute(emp, { wd: v.wd, lop: v.lop, adv: v.adv, ptax: v.ptax, ceiling: co.pfCeiling, adminPct: co.adminPct ?? 1 }),
         payDate: (p.payDate as string) ?? nextMonthDate(m, co.salaryDay), paid: (p.paid as boolean) ?? false,
         pfDate: (p.pfDate as string) ?? nextMonthDate(m, co.pfDay), pfDone: (p.pfDone as boolean) ?? false,
         pub: false,
@@ -95,6 +98,7 @@ export const POST = handler(async (req: Request) => {
   if (!dryRun) {
     for (const s of toSave) await s.save();
     if (toCreate.length) await Payslip.insertMany(toCreate, { ordered: false });
+    await audit(u, "import", "payroll", m, `Imported attendance for ${m}: ${toCreate.length} created, ${toSave.length} updated`);
   }
   return ok({ results: out.sort((a, b) => a.row - b.row) });
 });

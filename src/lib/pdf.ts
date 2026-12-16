@@ -3,6 +3,8 @@ import { rupeesInWords } from "./words";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type R = Record<string, any>;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type A = any;
 
 const clean = (v: unknown) => String(v ?? "").replace(/[^\x20-\x7E]/g, "?"); // Helvetica has no Rs symbol / Indic script
 const amt = (n?: number) => (n || 0).toLocaleString("en-IN", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -120,19 +122,24 @@ export async function slipPdf(s: R, e: R, c: R, ytd: R, logoBytes?: Uint8Array |
   head(L, "Earnings"); head(hx, "Deductions");
   y -= RH;
 
-  const earn: [string, number, number][] = [
+  const earn: [string, number, number | null][] = [
     ["Basic", s.basic, ytd.basic], ["House Rent Allowance", s.hra, ytd.hra],
     ["Travel Allowance", s.ta, ytd.ta], ["Special Allowance", s.sp, ytd.sp],
   ];
-  const ded: [string, number, number][] = [["Provident Fund", s.pfE, ytd.pfE]];
+  const exOf = (t: string) => (s.ex ?? []).filter((x: A) => x.t === t).slice(0, 4);
+  for (const x of exOf("e")) earn.push([x.n, x.a, null as unknown as number]);
+  const ded: [string, number, number | null][] = [["Provident Fund", s.pfE, ytd.pfE]];
   if (s.esiE > 0 || ytd.esiE > 0) ded.push(["ESIC", s.esiE, ytd.esiE]);
   if (s.ptax > 0 || ytd.ptax > 0) ded.push(["Professional Tax", s.ptax, ytd.ptax]);
   ded.push(["Advance Recovery", s.adv || 0, ytd.adv]);
+  if (s.emi > 0 || ytd.emi > 0) ded.push(["Loan EMI", s.emi || 0, ytd.emi]);
+  if (s.tds > 0 || ytd.tds > 0) ded.push(["Income Tax (TDS)", s.tds || 0, ytd.tds]);
+  for (const x of exOf("d")) ded.push([x.n, x.a, null]);
 
-  const cell = (x0: number, lbl: string, a: number, b: number, bold = false) => {
+  const cell = (x0: number, lbl: string, a: number, b: number | null, bold = false) => {
     text(x0 + 4, y - 9.8, lbl, bold, 7.4, cL - 6);
     right(x0 + cL + cA - 4, y - 9.8, amt(a), bold);
-    right(x0 + half - 4, y - 9.8, amt(b), bold);
+    right(x0 + half - 4, y - 9.8, b === null ? "-" : amt(b), bold);
   };
   for (let i = 0; i < Math.max(earn.length, ded.length); i++) {
     rect(y, RH); lines(y, RH);
@@ -140,8 +147,8 @@ export async function slipPdf(s: R, e: R, c: R, ytd: R, logoBytes?: Uint8Array |
     if (ded[i]) cell(hx, ...ded[i]);
     y -= RH;
   }
-  const totDed = (s.pfE || 0) + (s.esiE || 0) + (s.ptax || 0) + (s.adv || 0);
-  const ytdDed = (ytd.pfE || 0) + (ytd.esiE || 0) + (ytd.ptax || 0) + (ytd.adv || 0);
+  const totDed = (s.pfE || 0) + (s.esiE || 0) + (s.ptax || 0) + (s.adv || 0) + (s.emi || 0) + (s.tds || 0) + (s.exD || 0);
+  const ytdDed = (ytd.pfE || 0) + (ytd.esiE || 0) + (ytd.ptax || 0) + (ytd.adv || 0) + (ytd.emi || 0) + (ytd.tds || 0);
   rect(y, RH, true); lines(y, RH);
   cell(L, "Total Earnings", s.gross, ytd.gross, true);
   cell(hx, "Total Deductions", totDed, ytdDed, true);

@@ -1,32 +1,46 @@
-import { db } from "../../../../lib/db";
-import { Company, Payslip, User } from "../../../../lib/models";
-import { handler, body, ok, HttpError } from "../../../../lib/api";
-import { slipPatchZ } from "../../../../lib/validate";
-import { requireUser } from "../../../../lib/auth";
-import { compute } from "../../../../lib/payroll";
+import { db } from "@/lib/db";
+import { Company, Payslip, User } from "@/lib/models";
+import { handler, body, ok, HttpError } from "@/lib/api";
+import { slipPatchZ } from "@/lib/validate";
+import { requireUser } from "@/lib/auth";
+import { loadCtx, recalcSlip } from "@/lib/payservice";
+import { isLocked } from "@/lib/workflow";
+import { audit } from "@/lib/audit";
+import { APP_URL, layout, mailOn, sendMail } from "@/lib/mail";
+import { monthName } from "@/lib/fmt";
 
 export const PUT = handler(async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
   const u = await requireUser("hr");
   const { id } = await params;
-  const { recalc, ...d } = await body(req, slipPatchZ);
+  const { recalc, sync, ...d } = await body(req, slipPatchZ);
   await db();
   const s = await Payslip.findOne({ _id: id, cid: u.cid });
   if (!s) throw new HttpError(404, "Payslip not found");
+  const co = await Company.findById(u.cid);
+  if (!co) throw new HttpError(404, "Company not found");
 
-  const amountKeys = ["wd", "lop", "cl", "ml", "adv", "ptax"] as const;
-  const changed = amountKeys.some((k) => d[k] !== undefined && d[k] !== s[k]);
+  const amountKeys = ["wd", "lop", "cl", "ml", "adv", "ptax", "tds"] as const;
+  const changed = amountKeys.some((k) => d[k] !== undefined && d[k] !== (s[k] ?? 0)) || (d.ex !== undefined && JSON.stringify(d.ex) !== JSON.stringify((s.ex ?? []).map((x: { n: string; t: string; a: number }) => ({ n: x.n, t: x.t, a: x.a }))));
   const willPub = d.pub ?? s.pub;
-  if (s.pub && willPub && (changed || recalc)) throw new HttpError(400, "Unpublish this payslip before changing amounts");
+  const locked = isLocked(co, s.m);
+  if (s.pub && willPub && (changed || recalc || sync)) throw new HttpError(400, "Unpublish this payslip before changing amounts");
+  if (locked && (changed || recalc || sync || (d.pub !== undefined && d.pub !== s.pub))) throw new HttpError(423, `${s.m} is locked. Unlock it to change amounts or publishing.`);
 
+  const wasPub = s.pub;
   Object.assign(s, d);
   if ((s.lop || 0) + (s.cl || 0) + (s.ml || 0) > s.wd) throw new HttpError(400, "Leave + LOP days exceed working days");
 
-  if (!willPub && (changed || recalc)) {
+  if (!willPub && (changed || recalc || sync)) {
     const e = await User.findById(s.uid);
-    const co = await Company.findById(u.cid);
-    if (!e || !co) throw new HttpError(404, "Employee not found");
-    Object.assign(s, compute(e, s.wd, s.lop || 0, s.adv || 0, s.ptax || 0, co.pfCeiling, co.adminPct ?? 1));
+    if (!e) throw new HttpError(404, "Employee not found");
+    recalcSlip(s, e, co, await loadCtx(u.cid, s.m, [s.uid]), !!sync);
   }
   await s.save();
+  await audit(u, d.pub !== undefined && d.pub !== wasPub ? (d.pub ? "publish" : "unpublish") : "edit", "payslip", s._id, `${s.m}: ${Object.keys(d).join(", ")}${sync ? " + sync" : ""}`);
+
+  if (!wasPub && s.pub && (await mailOn(u.cid, "published"))) {
+    const e = await User.findById(s.uid).select("email name");
+    if (e) void sendMail(e.email, `Your payslip for ${monthName(s.m)} is ready`, layout("Your payslip is ready", `Hello ${e.name}, your payslip for ${monthName(s.m)} has been published.`, undefined, { label: "View payslip", path: "/me/payslips" }), { cid: u.cid });
+  }
   return ok();
 });

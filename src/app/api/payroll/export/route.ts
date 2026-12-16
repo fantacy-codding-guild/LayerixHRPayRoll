@@ -1,10 +1,10 @@
-import { db } from "../../../../lib/db";
-import { Payslip, User } from "../../../../lib/models";
-import { handler, HttpError } from "../../../../lib/api";
-import { requireUser } from "../../../../lib/auth";
-import { monthZ } from "../../../../lib/validate";
-import { daysInMonth, payrollFilter } from "../../../../lib/payroll";
-import { tableResponse } from "../../../../lib/table";
+import { db } from "@/lib/db";
+import { Payslip, User } from "@/lib/models";
+import { handler, HttpError } from "@/lib/api";
+import { requireUser } from "@/lib/auth";
+import { monthZ } from "@/lib/validate";
+import { daysInMonth, payrollFilter } from "@/lib/payroll";
+import { tableResponse } from "@/lib/table";
 
 // Monthly salary sheet. Employees without a payslip yet are listed too (with default working days),
 // so the file doubles as an attendance template: fill "Absent Days (LOP)", then import it back.

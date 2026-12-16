@@ -1,8 +1,9 @@
-import { db } from "../../../../lib/db";
-import { User } from "../../../../lib/models";
-import { handler, body, ok, HttpError } from "../../../../lib/api";
-import { staffPatchZ } from "../../../../lib/validate";
-import { requireUser } from "../../../../lib/auth";
+import { db } from "@/lib/db";
+import { User } from "@/lib/models";
+import { handler, body, ok, HttpError } from "@/lib/api";
+import { staffPatchZ } from "@/lib/validate";
+import { dropSession, requireUser } from "@/lib/auth";
+import { audit } from "@/lib/audit";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -21,6 +22,8 @@ export const PUT = handler(async (req: Request, { params }: Ctx) => {
   if (String(t._id) === String(me._id) && d.role && d.role !== "hr") throw new HttpError(400, "You can't remove your own HR access");
   Object.assign(t, d);
   await t.save();
+  dropSession(String(t._id));
+  await audit(me, "update", "admin account", t._id, `${t.name}: ${JSON.stringify(d)}`);
   return ok();
 });
 
@@ -30,5 +33,7 @@ export const DELETE = handler(async (_: Request, { params }: Ctx) => {
   const t = await target(id, me.cid);
   if (String(t._id) === String(me._id)) throw new HttpError(400, "You can't delete your own account");
   await t.deleteOne();
+  dropSession(String(t._id));
+  await audit(me, "delete", "admin account", t._id, `Removed ${t.name} (${t.email})`);
   return ok();
 });

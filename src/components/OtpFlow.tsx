@@ -4,6 +4,7 @@ import { FormEvent, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
 import { AuthShell, Btn, Input, Msg } from "./ui";
+import { useSubmit } from "./hooks";
 
 // mode "activate": employee added by HR sets first password. mode "reset": forgot password.
 export default function OtpFlow({ mode }: { mode: "activate" | "reset" }) {
@@ -15,7 +16,7 @@ export default function OtpFlow({ mode }: { mode: "activate" | "reset" }) {
   const [pw2, setPw2] = useState("");
   const [err, setErr] = useState("");
   const [info, setInfo] = useState("");
-  const [busy, setBusy] = useState(false);
+  const { run, busy } = useSubmit();
   const [wait, setWait] = useState(0);
 
   useEffect(() => {
@@ -24,28 +25,31 @@ export default function OtpFlow({ mode }: { mode: "activate" | "reset" }) {
     return () => clearTimeout(t);
   }, [wait]);
 
-  async function send(e?: FormEvent) {
+  const send = (e?: FormEvent) => {
     e?.preventDefault();
-    setBusy(true); setErr(""); setInfo("");
-    try {
-      await api("/api/auth/otp", "POST", { email });
-      setStep(2); setWait(60);
-      setInfo("If this email is registered, a 6-digit code has been sent.");
-    } catch (x) { setErr((x as Error).message); }
-    setBusy(false);
-  }
+    return run(async () => {
+      setErr(""); setInfo("");
+      try {
+        await api("/api/auth/otp", "POST", { email });
+        setStep(2); setWait(60);
+        setInfo("If this email is registered, a 6-digit code has been sent.");
+      } catch (x) { setErr((x as Error).message); }
+    });
+  };
 
-  async function verify(e: FormEvent) {
+  const verify = (e: FormEvent) => {
     e.preventDefault();
-    if (pw !== pw2) return setErr("Passwords do not match");
-    setBusy(true); setErr("");
-    try {
-      const j = await api<{ role: string }>("/api/auth/reset", "POST", { email, otp, password: pw });
-      r.replace(j.role === "emp" ? "/me" : "/hr");
-      r.refresh();
-    } catch (x) { setErr((x as Error).message); }
-    setBusy(false);
-  }
+    return run(async () => {
+      if (pw !== pw2) return setErr("Passwords do not match");
+      setErr("");
+      try {
+        const j = await api<{ role: string }>("/api/auth/reset", "POST", { email, otp, password: pw });
+        r.replace(j.role === "emp" ? "/me" : "/hr");
+        r.refresh();
+        await new Promise((res) => setTimeout(res, 1500));
+      } catch (x) { setErr((x as Error).message); }
+    });
+  };
 
   return (
     <AuthShell title={mode === "activate" ? "First time login" : "Reset your password"} subtitle={mode === "activate" ? "Verify your email to set a password." : "We will email you a one-time code."}>

@@ -1,6 +1,6 @@
 import ExcelJS from "exceljs";
-import { handler, ok, HttpError } from "../../../../lib/api";
-import { requireUser } from "../../../../lib/auth";
+import { handler, ok, HttpError } from "@/lib/api";
+import { requireUser } from "@/lib/auth";
 
 // Reads an .xlsx upload (first sheet, first row = headers) and returns it as plain text rows.
 // The import wizard then treats it exactly like a CSV.

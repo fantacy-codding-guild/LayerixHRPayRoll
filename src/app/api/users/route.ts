@@ -1,8 +1,9 @@
-import { db } from "../../../lib/db";
-import { User, SAFE } from "../../../lib/models";
-import { handler, body, ok, HttpError } from "../../../lib/api";
-import { staffZ } from "../../../lib/validate";
-import { requireUser } from "../../../lib/auth";
+import { db } from "@/lib/db";
+import { User, SAFE } from "@/lib/models";
+import { handler, body, ok, HttpError } from "@/lib/api";
+import { staffZ } from "@/lib/validate";
+import { requireUser } from "@/lib/auth";
+import { audit } from "@/lib/audit";
 
 // HR administrators and MD/owner accounts of this company
 export const GET = handler(async () => {
@@ -19,5 +20,6 @@ export const POST = handler(async (req: Request) => {
   await db();
   if (await User.exists({ email: d.email })) throw new HttpError(409, "Email already registered");
   await User.create({ ...d, cid: u.cid, active: false });
+  await audit(u, "create", "admin account", d.email, `Added ${d.role.toUpperCase()} account ${d.name}`);
   return ok();
 });

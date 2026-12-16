@@ -1,14 +1,16 @@
 "use client";
 import Link from "next/link";
 import { useMemo } from "react";
-import { Avatar, Badge, Card, Empty, Msg, PageHeader, Stat, btnCls } from "../../components/ui";
-import { TrendChart } from "../../components/charts";
-import { Icon } from "../../components/icons";
-import { fmtDate, fyLabel, fyStart, inr, monthName, shortMonth } from "../../lib/fmt";
-import { useMe, type Any } from "../../lib/useMe";
+import { Avatar, Badge, Card, Empty, Msg, PageHeader, Stat, btnCls } from "@/components/ui";
+import { TrendChart } from "@/components/charts";
+import { Icon } from "@/components/icons";
+import { fmtDate, fyLabel, fyStart, inr, monthName, shortMonth } from "@/lib/fmt";
+import { useMe, type Any } from "@/lib/useMe";
+import { useApi } from "@/components/hooks";
 
 export default function Overview() {
   const { d, err } = useMe();
+  const { data: ann } = useApi<Any>("/api/announcements");
   const slips: Any[] = d?.slips ?? [];
   const latest = slips[0];
   const ytd = useMemo(() => {
@@ -25,6 +27,16 @@ export default function Overview() {
     <>
       <PageHeader title={`Welcome, ${String(u.name).split(" ")[0]}`} subtitle={`${d.company?.name ?? ""}${latest ? ` - latest payslip ${monthName(latest.m)}` : ""}`}
         actions={latest && <a href={`/api/slips/${latest._id}/pdf`} className={btnCls("pri")}><Icon name="download" className="h-4 w-4" />Download latest payslip</a>} />
+
+      {(ann?.items ?? []).length > 0 && (
+        <Card title="Announcements" className="mb-6">
+          <div className="space-y-4">
+            {ann.items.slice(0, 3).map((a: Any) => (
+              <div key={a._id}><p className="text-sm font-semibold text-slate-900">{a.t} {a.pin && <Badge tone="blue">Pinned</Badge>}</p><p className="mt-0.5 whitespace-pre-wrap text-sm text-slate-600">{a.b}</p><p className="mt-1 text-xs text-slate-400">{fmtDate(String(a.at).slice(0, 10))}</p></div>
+            ))}
+          </div>
+        </Card>
+      )}
 
       {latest ? (
         <>

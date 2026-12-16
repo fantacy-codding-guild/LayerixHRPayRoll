@@ -1,2 +1,2 @@
-import EmployeeForm from "../../../../components/EmployeeForm";
+import EmployeeForm from "@/components/EmployeeForm";
 export default function Page() { return <EmployeeForm />; }

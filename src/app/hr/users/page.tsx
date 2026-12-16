@@ -1,8 +1,8 @@
 "use client";
 import { FormEvent, useCallback, useEffect, useState } from "react";
-import { api } from "../../../lib/client";
-import { Avatar, Badge, Btn, Card, Input, Msg, PageHeader, inputCls } from "../../../components/ui";
-import type { Any } from "../../../lib/useMe";
+import { api } from "@/lib/client";
+import { Avatar, Badge, Btn, Card, Input, Msg, PageHeader, inputCls } from "@/components/ui";
+import type { Any } from "@/lib/useMe";
 
 const roleLabel = { hr: "HR administrator", md: "Management (MD / Owner)" } as const;
 

@@ -1,8 +1,9 @@
-import { db } from "../../../lib/db";
-import { Company } from "../../../lib/models";
-import { handler, body, ok, HttpError } from "../../../lib/api";
-import { companyZ } from "../../../lib/validate";
-import { requireUser } from "../../../lib/auth";
+import { db } from "@/lib/db";
+import { Company } from "@/lib/models";
+import { handler, body, ok, HttpError } from "@/lib/api";
+import { companyZ } from "@/lib/validate";
+import { requireUser } from "@/lib/auth";
+import { audit } from "@/lib/audit";
 
 export const GET = handler(async () => {
   const u = await requireUser("hr");
@@ -17,5 +18,6 @@ export const PUT = handler(async (req: Request) => {
   await db();
   const c = await Company.findByIdAndUpdate(u.cid, d, { new: true });
   if (!c) throw new HttpError(404, "Company not found");
+  await audit(u, "update", "company", c._id, "Company details or payroll rules changed");
   return ok(c);
 });

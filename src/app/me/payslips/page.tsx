@@ -1,9 +1,9 @@
 "use client";
 import { useMemo, useState } from "react";
-import { Badge, Card, Empty, Msg, PageHeader, btnCls, inputCls } from "../../../components/ui";
-import { Icon } from "../../../components/icons";
-import { fmtDate, fyLabel, inr, monthName } from "../../../lib/fmt";
-import { useMe, type Any } from "../../../lib/useMe";
+import { Badge, Card, Empty, Msg, PageHeader, btnCls, inputCls } from "@/components/ui";
+import { Icon } from "@/components/icons";
+import { fmtDate, fyLabel, inr, monthName } from "@/lib/fmt";
+import { useMe, type Any } from "@/lib/useMe";
 
 export default function Payslips() {
   const { d, err } = useMe();

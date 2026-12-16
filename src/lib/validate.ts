@@ -82,15 +82,22 @@ export const empZ = z.object({
     .refine((s) => !s || s.startsWith("data:image/jpeg;base64,"), "Invalid photo")
     .default(""),
   exited: z.boolean().optional(),
+  branch: txt(60),
+  mgr: z.string().regex(/^([0-9a-f]{24})?$/, "Invalid manager").default(""),
+  mscope: z.enum(["", "dept", "branch"]).default(""),
+  fin: z.boolean().default(false),
+  seeSal: z.boolean().default(false),
+  extras: z.array(z.object({ k: z.string().max(40), a: z.coerce.number().min(0).max(100000000) })).max(20).default([]),
 });
 
 const n = (max = 100000000) => z.number().min(0).max(max);
 export const slipPatchZ = z
   .object({
     wd: z.number().int().min(1).max(31), lop: n(31), cl: n(31), ml: n(31),
-    adv: n(), ptax: n(),
+    adv: n(), ptax: n(), tds: n(),
+    ex: z.array(z.object({ n: z.string().trim().min(1).max(40), t: z.enum(["e", "d"]), a: z.number().min(0).max(100000000) })).max(20),
     payDate: dateZ, pfDate: dateZ,
-    paid: z.boolean(), pfDone: z.boolean(), pub: z.boolean(), recalc: z.boolean(),
+    paid: z.boolean(), pfDone: z.boolean(), pub: z.boolean(), recalc: z.boolean(), sync: z.boolean(),
   })
   .partial();
 
@@ -116,3 +123,18 @@ export const statusZ = z.object({
   action: z.enum(["left", "rejoin"]),
   lwd: dateZ.optional(),
 });
+
+const nameList = z.array(z.string().trim().min(1).max(60)).max(60);
+export const settingsZ = z.object({
+  branches: nameList, departments: nameList,
+  weeklyOff: z.array(z.number().int().min(0).max(6)).max(7),
+  holidays: z.array(z.object({ d: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), n: z.string().trim().min(1).max(60), br: z.string().max(60).default("") })).max(80),
+  leaveTypes: z.array(z.object({ c: z.string().trim().toUpperCase().min(1).max(8), n: z.string().trim().min(1).max(40), q: z.coerce.number().min(0).max(366), p: z.enum(["cl", "ml", "lop", "none"]) })).max(12),
+  components: z.array(z.object({ k: z.string().trim().min(1).max(30).regex(/^[a-z0-9_]+$/, "Use lowercase letters, digits and _"), n: z.string().trim().min(1).max(40), t: z.enum(["e", "d"]) })).max(20),
+  mail: z.object({ financeEmail: z.string().max(200).default(""), cc: z.string().max(200).default(""), fromName: z.string().max(60).default(""),
+    invite: z.boolean(), published: z.boolean(), approvals: z.boolean(), escalateDays: z.coerce.number().int().min(1).max(30) }),
+  policy: z.object({ claimDays: z.coerce.number().int().min(1).max(365), billAbove: z.coerce.number().min(0), loanMultiple: z.coerce.number().min(0).max(24),
+    loanMonths: z.coerce.number().int().min(1).max(60), attDays: z.coerce.number().int().min(0).max(30), mgrDays: z.coerce.number().int().min(0).max(31) }),
+  autoSync: z.boolean(), tdsAuto: z.boolean(),
+}).partial();
+export const changePwZ = z.object({ current: z.string().min(1).max(100), password: pwZ });
