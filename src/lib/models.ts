@@ -20,7 +20,7 @@ const companySchema = new Schema(
     departments: [String],
     weeklyOff: { type: [Number], default: [0] }, // 0 = Sunday ... 6 = Saturday
     holidays: [new Schema({ d: String, n: String, br: String }, { _id: false })], // br empty = all branches
-    leaveTypes: [new Schema({ c: String, n: String, q: Number, p: String }, { _id: false })], // p = cl | ml | lop | none
+    leaveTypes: [new Schema({ c: String, n: String, q: Number, p: String, enc: Boolean }, { _id: false })], // p = cl | ml | lop | none
     components: [new Schema({ k: String, n: String, t: String }, { _id: false })], // t = e (earning) | d (deduction)
     mail: {
       financeEmail: String, cc: String, fromName: String,
@@ -35,6 +35,19 @@ const companySchema = new Schema(
       attDays: { type: Number, default: 2 },      // employee can mark/edit attendance N days back
       mgrDays: { type: Number, default: 7 },      // manager can fill missed days up to N days back
     },
+    branchList: [new Schema({ name: String, code: String, state: String, address: String, pincode: String }, { _id: false })], // names are mirrored into `branches`
+    travel: {
+      bikeRate: { type: Number, default: 5 },     // Rs per km for own two-wheeler
+      daFood: { type: Number, default: 300 },     // daily allowance when food is provided
+      daNoFood: { type: Number, default: 600 },   // daily allowance when food is not provided
+      billAbove: { type: Number, default: 200 },  // receipt mandatory for a line above this amount
+      skipMgrUpTo: { type: Number, default: 0 },  // claims up to this total skip the manager step (0 = never)
+    },
+    neft: { debitAcct: String, mode: { type: String, default: "NEFT" }, columns: [String] },
+    ptAuto: { type: Boolean, default: false },    // deduct professional tax automatically (verify the slabs first)
+    ptSlabs: [new Schema({ state: String, slabs: [new Schema({ upto: Number, amt: Number }, { _id: false })], feb: Number }, { _id: false })],
+    bioKeyHash: { type: String, index: true },    // SHA-256 of the biometric webhook key
+    bioKeyHint: String,
     lockedMonths: [String],
     lastBackup: Date,
     autoSync: { type: Boolean, default: true },  // fill LOP / leave from attendance when generating payslips
@@ -48,7 +61,7 @@ const userSchema = new Schema(
   {
     cid: { type: Schema.Types.ObjectId, index: true },
     email: { type: String, unique: true, lowercase: true, trim: true },
-    role: { type: String, enum: ["hr", "md", "emp"] }, // md = MD / owner (dashboard only)
+    role: { type: String, enum: ["hr", "md", "emp", "fin"] }, // md = MD / owner (dashboard only), fin = finance staff
     name: String,
     pw: String,
     active: { type: Boolean, default: false },
@@ -71,6 +84,9 @@ const userSchema = new Schema(
     seeSal: { type: Boolean, default: false }, // manager may see team salary
     extras: [new Schema({ k: String, a: Number }, { _id: false })], // fixed monthly custom pay components
     tv: { type: Number, default: 0 }, // session version: bumped on password change
+    bscope: [String],                 // branch names this HR / finance account is limited to (empty = whole company)
+    devices: [new Schema({ t: String, p: String, at: { type: Date, default: Date.now } }, { _id: false })], // push tokens
+    fnf: Schema.Types.Mixed,          // saved full-and-final settlement
     tax: { fy: String, regime: String, d80c: Number, d80d: Number, rent: Number, hli: Number, nps: Number, oth: Number, at: Date },
   },
   opts
@@ -86,6 +102,7 @@ const slipSchema = new Schema(
     pfE: Number, esiE: Number, ptax: Number, adv: Number, net: Number,
     pfR: Number, esiR: Number, adm: Number, ctc: Number,
     emi: Number, tds: Number, exE: Number, exD: Number,
+    ptManual: Boolean, finSub: Boolean, finAt: Date, finBy: String, // finSub = submitted to finance for payout
     ex: [new Schema({ n: String, t: String, a: Number }, { _id: false })], // custom components on this payslip
     payDate: String, paid: { type: Boolean, default: false },
     pfDate: String, pfDone: { type: Boolean, default: false },

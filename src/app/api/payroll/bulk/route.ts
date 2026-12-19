@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { Company, Payslip, User } from "@/lib/models";
 import { handler, body, ok, HttpError } from "@/lib/api";
 import { bulkZ } from "@/lib/validate";
-import { requireUser } from "@/lib/auth";
+import { requireHr } from "@/lib/auth";
 import { isLocked } from "@/lib/workflow";
 import { audit } from "@/lib/audit";
 import { layout, mailOn, sendBatch } from "@/lib/mail";
@@ -10,7 +10,7 @@ import { monthName } from "@/lib/fmt";
 
 // Apply publish / credited / PF-deposited / dates to ALL payslips of a month
 export const POST = handler(async (req: Request) => {
-  const u = await requireUser("hr");
+  const u = await requireHr();
   const { m, ...set } = await body(req, bulkZ);
   await db();
   const co = await Company.findById(u.cid).select("lockedMonths");

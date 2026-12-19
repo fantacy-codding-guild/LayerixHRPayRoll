@@ -2,19 +2,19 @@ import { db } from "@/lib/db";
 import { Company } from "@/lib/models";
 import { handler, body, ok, HttpError } from "@/lib/api";
 import { settingsZ } from "@/lib/validate";
-import { requireUser } from "@/lib/auth";
+import { requireHrAdmin } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 
 const KEYS = "branches departments weeklyOff holidays leaveTypes components mail policy autoSync tdsAuto lockedMonths lastBackup";
 
 export const GET = handler(async () => {
-  const u = await requireUser("hr");
+  const u = await requireHrAdmin();
   await db();
   return ok(await Company.findById(u.cid).select(KEYS));
 });
 
 export const PUT = handler(async (req: Request) => {
-  const u = await requireUser("hr");
+  const u = await requireHrAdmin();
   const d = await body(req, settingsZ);
   const dup = (a: string[]) => new Set(a).size !== a.length;
   if (d.leaveTypes && dup(d.leaveTypes.map((x) => x.c))) throw new HttpError(400, "Leave type codes must be unique");

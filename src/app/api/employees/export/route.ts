@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { User, SAFE } from "@/lib/models";
 import { handler } from "@/lib/api";
-import { requireUser } from "@/lib/auth";
+import { requireHr } from "@/lib/auth";
 import { tableResponse } from "@/lib/table";
 
 // Column names match the employee import template, so an export can be edited and re-imported
@@ -10,7 +10,7 @@ const HEAD = ["Name", "Email", "Employee ID", "Designation", "Department", "Loca
   "Special Allowance", "PF Applicable", "ESIC Applicable", "Status", "Last Working Day"];
 
 export const GET = handler(async (req: Request) => {
-  const u = await requireUser("hr");
+  const u = await requireHr();
   const format = new URL(req.url).searchParams.get("format") === "xlsx" ? "xlsx" : "csv";
   await db();
   const list = await User.find({ cid: u.cid, role: "emp" }).select(SAFE + " -photo").sort({ eid: 1 });

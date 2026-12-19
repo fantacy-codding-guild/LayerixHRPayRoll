@@ -2,7 +2,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { User } from "@/lib/models";
 import { handler, body, ok } from "@/lib/api";
-import { requireUser } from "@/lib/auth";
+import { requireHrAdmin } from "@/lib/auth";
 import { cleanEmp } from "@/lib/import";
 
 const bodyZ = z.object({
@@ -15,7 +15,7 @@ type Res = { row: number; status: "created" | "updated" | "skipped" | "error"; m
 
 // Bulk import. dryRun=true validates everything and writes nothing.
 export const POST = handler(async (req: Request) => {
-  const u = await requireUser("hr");
+  const u = await requireHrAdmin();
   const { dryRun, mode, rows } = await body(req, bodyZ);
   await db();
 

@@ -13,11 +13,6 @@ const dt = (s?: string) =>
 const mon = (m: string) =>
   new Date(m + "-01T00:00:00Z").toLocaleDateString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" });
 
-
-
-
-
-
 /**
  * Half-page (A5 landscape = half of A4) payslip: logo header, employee grid, earnings/deductions with YTD,
  * net pay in words, employer contribution and pay/PF status.

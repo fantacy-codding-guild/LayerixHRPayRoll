@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { Payslip, Req, Att, User, SAFE } from "@/lib/models";
 import { handler, body, ok, HttpError } from "@/lib/api";
 import { empZ } from "@/lib/validate";
-import { dropSession, requireUser } from "@/lib/auth";
+import { dropSession, requireHr, requireHrAdmin } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -15,7 +15,7 @@ async function find(id: string, cid: unknown) {
 }
 
 export const GET = handler(async (_: Request, { params }: Ctx) => {
-  const u = await requireUser("hr");
+  const u = await requireHr();
   const { id } = await params;
   await find(id, u.cid);
   return ok(await User.findById(id).select(SAFE));
@@ -24,7 +24,7 @@ export const GET = handler(async (_: Request, { params }: Ctx) => {
 const TRACK = ["name", "email", "eid", "desig", "dept", "branch", "basic", "hra", "ta", "sp", "pf", "esic", "mgr", "mscope", "fin", "seeSal", "bank", "acc", "ifsc", "pan", "uan"] as const;
 
 export const PUT = handler(async (req: Request, { params }: Ctx) => {
-  const u = await requireUser("hr");
+  const u = await requireHr();
   const { id } = await params;
   const e = await find(id, u.cid);
   const d = await body(req, empZ);
@@ -50,7 +50,7 @@ export const PUT = handler(async (req: Request, { params }: Ctx) => {
 
 // Permanent delete: removes the employee AND all their payslips, requests and attendance. Use "left company" to keep history.
 export const DELETE = handler(async (_: Request, { params }: Ctx) => {
-  const u = await requireUser("hr");
+  const u = await requireHrAdmin();
   const { id } = await params;
   const e = await find(id, u.cid);
   await Promise.all([Payslip.deleteMany({ uid: e._id }), Req.deleteMany({ uid: e._id }), Att.deleteMany({ uid: e._id }), User.updateMany({ mgr: e._id }, { $unset: { mgr: 1 } })]);

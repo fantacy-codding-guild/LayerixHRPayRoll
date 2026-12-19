@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { User } from "@/lib/models";
 import { handler, body, ok, HttpError } from "@/lib/api";
 import { staffPatchZ } from "@/lib/validate";
-import { dropSession, requireUser } from "@/lib/auth";
+import { dropSession, requireHrAdmin } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 
 type Ctx = { params: Promise<{ id: string }> };
@@ -15,7 +15,7 @@ async function target(id: string, cid: unknown) {
 }
 
 export const PUT = handler(async (req: Request, { params }: Ctx) => {
-  const me = await requireUser("hr");
+  const me = await requireHrAdmin();
   const { id } = await params;
   const t = await target(id, me.cid);
   const d = await body(req, staffPatchZ);
@@ -28,7 +28,7 @@ export const PUT = handler(async (req: Request, { params }: Ctx) => {
 });
 
 export const DELETE = handler(async (_: Request, { params }: Ctx) => {
-  const me = await requireUser("hr");
+  const me = await requireHrAdmin();
   const { id } = await params;
   const t = await target(id, me.cid);
   if (String(t._id) === String(me._id)) throw new HttpError(400, "You can't delete your own account");

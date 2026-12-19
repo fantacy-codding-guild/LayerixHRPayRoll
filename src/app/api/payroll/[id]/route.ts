@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { Company, Payslip, User } from "@/lib/models";
 import { handler, body, ok, HttpError } from "@/lib/api";
 import { slipPatchZ } from "@/lib/validate";
-import { requireUser } from "@/lib/auth";
+import { requireHr } from "@/lib/auth";
 import { loadCtx, recalcSlip } from "@/lib/payservice";
 import { isLocked } from "@/lib/workflow";
 import { audit } from "@/lib/audit";
@@ -10,7 +10,7 @@ import { APP_URL, layout, mailOn, sendMail } from "@/lib/mail";
 import { monthName } from "@/lib/fmt";
 
 export const PUT = handler(async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
-  const u = await requireUser("hr");
+  const u = await requireHr();
   const { id } = await params;
   const { recalc, sync, ...d } = await body(req, slipPatchZ);
   await db();

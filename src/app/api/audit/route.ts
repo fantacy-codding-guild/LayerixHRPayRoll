@@ -1,12 +1,12 @@
 import { db } from "@/lib/db";
 import { Audit } from "@/lib/models";
 import { handler, ok } from "@/lib/api";
-import { requireUser } from "@/lib/auth";
+import { requireHrAdmin } from "@/lib/auth";
 
 const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 export const GET = handler(async (req: Request) => {
-  const u = await requireUser("hr");
+  const u = await requireHrAdmin();
   const p = new URL(req.url).searchParams;
   const page = Math.max(1, Number(p.get("page")) || 1);
   const f: Record<string, unknown> = { cid: u.cid };

@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { User, LIST_SAFE } from "@/lib/models";
 import { handler, body, ok, HttpError } from "@/lib/api";
 import { empZ } from "@/lib/validate";
-import { requireUser } from "@/lib/auth";
+import { requireHr } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { layout, mailOn, sendMail } from "@/lib/mail";
 
@@ -10,7 +10,7 @@ const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 // Paged list: ?page=1&limit=50&q=search&status=active|invited|left|all
 export const GET = handler(async (req: Request) => {
-  const u = await requireUser("hr");
+  const u = await requireHr();
   const p = new URL(req.url).searchParams;
   const page = Math.max(1, Number(p.get("page")) || 1);
   const limit = Math.min(200, Math.max(1, Number(p.get("limit")) || 50));
@@ -34,7 +34,7 @@ export const GET = handler(async (req: Request) => {
 });
 
 export const POST = handler(async (req: Request) => {
-  const u = await requireUser("hr");
+  const u = await requireHr();
   const d = await body(req, empZ);
   await db();
   if (await User.exists({ cid: u.cid, role: "emp", eid: d.eid })) throw new HttpError(409, "Employee ID already exists");

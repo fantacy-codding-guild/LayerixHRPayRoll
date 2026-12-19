@@ -2,12 +2,12 @@ import { db } from "@/lib/db";
 import { User } from "@/lib/models";
 import { handler, body, ok, HttpError } from "@/lib/api";
 import { statusZ } from "@/lib/validate";
-import { dropSession, requireUser } from "@/lib/auth";
+import { dropSession, requireHr } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 
 // Mark an employee as left the company (login blocked, history kept) or bring them back
 export const POST = handler(async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
-  const u = await requireUser("hr");
+  const u = await requireHr();
   const { id } = await params;
   const d = await body(req, statusZ);
   await db();

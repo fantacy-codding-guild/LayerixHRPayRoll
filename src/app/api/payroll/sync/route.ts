@@ -3,14 +3,14 @@ import { db } from "@/lib/db";
 import { Company, Payslip, User } from "@/lib/models";
 import { handler, body, ok, HttpError } from "@/lib/api";
 import { monthZ } from "@/lib/validate";
-import { requireUser } from "@/lib/auth";
+import { requireHr } from "@/lib/auth";
 import { loadCtx, recalcSlip } from "@/lib/payservice";
 import { assertUnlocked } from "@/lib/workflow";
 import { audit } from "@/lib/audit";
 
 // Re-read attendance, approved leave, loan EMIs and components into every DRAFT payslip of the month
 export const POST = handler(async (req: Request) => {
-  const u = await requireUser("hr");
+  const u = await requireHr();
   const { m } = await body(req, z.object({ m: monthZ }));
   await db();
   const co = await Company.findById(u.cid);

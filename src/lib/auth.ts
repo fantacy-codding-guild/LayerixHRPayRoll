@@ -1,5 +1,5 @@
 import { SignJWT, jwtVerify } from "jose";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { db } from "./db";
 import { User } from "./models";
 import { HttpError } from "./api";
@@ -8,33 +8,44 @@ const key = () => new TextEncoder().encode(process.env.JWT_SECRET);
 const COOKIE = "sid";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type SessionUser = { _id: any; cid: any; role: "hr" | "md" | "emp"; name: string; email: string; dept?: string; branch?: string; mscope?: string; fin?: boolean; seeSal?: boolean; mgr?: any; tv?: number };
+export type SessionUser = { _id: any; cid: any; role: "hr" | "md" | "emp" | "fin"; name: string; email: string; dept?: string; branch?: string; mscope?: string; bscope?: string[]; fin?: boolean; seeSal?: boolean; mgr?: any; tv?: number };
 
 // The session check used to hit the database on every request. A 20-second cache removes most of that load
 // (the free MongoDB tier is capped at about 100 operations/second). Password change or exit takes effect within 20 s.
 const cache = new Map<string, { u: SessionUser | null; exp: number }>();
 export const dropSession = (uid: string) => { for (const [k, v] of cache) if (v.u && String(v.u._id) === uid) cache.delete(k); };
 
-export async function setSession(uid: string, tv = 0) {
-  const t = await new SignJWT({ tv }).setProtectedHeader({ alg: "HS256" }).setSubject(uid).setExpirationTime("7d").sign(key());
-  (await cookies()).set(COOKIE, t, {
-    httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production" && process.env.COOKIE_INSECURE !== "1", path: "/", maxAge: 7 * 86400,
-  });
+/** Signs a session token. Browsers get it as an httpOnly cookie; the mobile app (header x-client: mobile) also receives it in the response body. */
+export async function issueToken(uid: string, tv = 0, days = 7) {
+  return new SignJWT({ tv }).setProtectedHeader({ alg: "HS256" }).setSubject(uid).setExpirationTime(`${days}d`).sign(key());
 }
+
+export async function setSession(uid: string, tv = 0, o: { mobile?: boolean } = {}) {
+  const token = await issueToken(uid, tv, o.mobile ? 30 : 7);
+  if (!o.mobile) {
+    (await cookies()).set(COOKIE, token, {
+      httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production" && process.env.COOKIE_INSECURE !== "1", path: "/", maxAge: 7 * 86400,
+    });
+  }
+  return token;
+}
+
+export const isMobile = async () => ((await headers()).get("x-client") || "").toLowerCase() === "mobile";
 
 export async function clearSession() {
   (await cookies()).delete(COOKIE);
 }
 
 export async function getUser(): Promise<SessionUser | null> {
-  const t = (await cookies()).get(COOKIE)?.value;
+  const bearer = ((await headers()).get("authorization") || "").match(/^Bearer\s+(.+)$/i)?.[1];
+  const t = bearer || (await cookies()).get(COOKIE)?.value;
   if (!t) return null;
   const hit = cache.get(t);
   if (hit && hit.exp > Date.now()) return hit.u;
   try {
     const { payload } = await jwtVerify(t, key());
     await db();
-    const u = await User.findById(payload.sub).select("cid role name email active exited tv dept branch mscope fin seeSal mgr").lean();
+    const u = await User.findById(payload.sub).select("cid role name email active exited tv dept branch mscope bscope fin seeSal mgr").lean();
     const ok = u && u.active && !u.exited && (u.tv ?? 0) === ((payload.tv as number) ?? 0);
     const out = ok ? (u as SessionUser) : null;
     if (cache.size > 5000) cache.clear();
@@ -52,16 +63,38 @@ export async function requireUser(role?: "hr" | "md" | "emp") {
   return u;
 }
 
-// HR administrators and MD/owner accounts (read access to dashboards and reports)
-export async function requireStaff() {
+// --- access levels -------------------------------------------------------------------------------------------------
+// hr  with empty bscope = company-wide HR admin     hr with bscope = branch HR (only those branches)
+// fin = finance staff (branch-limited if bscope set)  md = owner dashboard  emp = employee (may carry the fin flag)
+export const scopeOf = (u: SessionUser): string[] | null => (u.bscope && u.bscope.length ? u.bscope : null);
+export const inScope = (u: SessionUser, branch?: string | null) => { const s = scopeOf(u); return !s || (!!branch && s.includes(branch)); };
+/** Mongo filter limiting employees to the user's branches. */
+export const branchFilter = (u: SessionUser) => { const s = scopeOf(u); return s ? { branch: { $in: s } } : {}; };
+
+/** Any HR (company-wide or branch). Use scope helpers to limit data. */
+export async function requireHr() {
   const u = await requireUser();
-  if (u.role !== "hr" && u.role !== "md") throw new HttpError(403, "Not allowed");
+  if (u.role !== "hr") throw new HttpError(403, "Not allowed");
   return u;
 }
 
-// HR admins, or employees flagged for finance access
+/** Company-wide HR admin only: settings, company, accounts, audit, backup, locks. */
+export async function requireHrAdmin() {
+  const u = await requireHr();
+  if (scopeOf(u)) throw new HttpError(403, "This is limited to company-wide HR administrators");
+  return u;
+}
+
+// HR, MD and finance staff (read access to reports and payouts)
+export async function requireStaff() {
+  const u = await requireUser();
+  if (u.role !== "hr" && u.role !== "md" && u.role !== "fin") throw new HttpError(403, "Not allowed");
+  return u;
+}
+
+// HR, finance staff, or employees flagged for finance access
 export async function requireFinance() {
   const u = await requireUser();
-  if (u.role !== "hr" && !u.fin) throw new HttpError(403, "Not allowed");
+  if (u.role !== "hr" && u.role !== "fin" && !u.fin) throw new HttpError(403, "Not allowed");
   return u;
 }

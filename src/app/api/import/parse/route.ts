@@ -1,6 +1,6 @@
 import ExcelJS from "exceljs";
 import { handler, ok, HttpError } from "@/lib/api";
-import { requireUser } from "@/lib/auth";
+import { requireHr } from "@/lib/auth";
 
 // Reads an .xlsx upload (first sheet, first row = headers) and returns it as plain text rows.
 // The import wizard then treats it exactly like a CSV.
@@ -19,7 +19,7 @@ function cellText(v: any): string {
 }
 
 export const POST = handler(async (req: Request) => {
-  await requireUser("hr");
+  await requireHr();
   const f = (await req.formData()).get("file");
   if (!(f instanceof File)) throw new HttpError(400, "No file uploaded");
   if (!f.name.toLowerCase().endsWith(".xlsx")) throw new HttpError(400, "Only .xlsx files are supported (for .xls save as .xlsx or CSV)");

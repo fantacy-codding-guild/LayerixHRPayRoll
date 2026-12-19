@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { Att, Audit, Company, Payslip, Req, User, SAFE } from "@/lib/models";
 import { handler } from "@/lib/api";
-import { requireUser } from "@/lib/auth";
+import { requireHrAdmin } from "@/lib/auth";
 import { workbookResponse } from "@/lib/table";
 import { audit } from "@/lib/audit";
 import { addMonths, todayIST } from "@/lib/dates";
@@ -12,7 +12,7 @@ type A = any;
 // Full data export as one Excel workbook. The free MongoDB plan has no backups: download this monthly and keep it safe.
 // Contains PAN and bank details: treat the file as confidential.
 export const GET = handler(async () => {
-  const u = await requireUser("hr");
+  const u = await requireHrAdmin();
   await db();
   const since = `${addMonths(todayIST().slice(0, 7), -12)}-01`;
   const [emps, slips, reqs, att, aud, co] = await Promise.all([

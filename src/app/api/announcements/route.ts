@@ -2,7 +2,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { Ann } from "@/lib/models";
 import { handler, body, ok, HttpError } from "@/lib/api";
-import { requireUser } from "@/lib/auth";
+import { requireHrAdmin, requireUser } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 
 export const GET = handler(async () => {
@@ -12,7 +12,7 @@ export const GET = handler(async () => {
 });
 
 export const POST = handler(async (req: Request) => {
-  const u = await requireUser("hr");
+  const u = await requireHrAdmin();
   const d = await body(req, z.object({ t: z.string().trim().min(3).max(120), b: z.string().trim().min(3).max(2000), pin: z.boolean().default(false) }));
   await db();
   const a = await Ann.create({ cid: u.cid, ...d, by: u._id, bn: u.name });
@@ -21,7 +21,7 @@ export const POST = handler(async (req: Request) => {
 });
 
 export const DELETE = handler(async (req: Request) => {
-  const u = await requireUser("hr");
+  const u = await requireHrAdmin();
   const id = new URL(req.url).searchParams.get("id");
   await db();
   const a = await Ann.findOneAndDelete({ _id: id, cid: u.cid });

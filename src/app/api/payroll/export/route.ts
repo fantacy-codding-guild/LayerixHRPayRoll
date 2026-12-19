@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { Payslip, User } from "@/lib/models";
 import { handler, HttpError } from "@/lib/api";
-import { requireUser } from "@/lib/auth";
+import { requireHr } from "@/lib/auth";
 import { monthZ } from "@/lib/validate";
 import { daysInMonth, payrollFilter } from "@/lib/payroll";
 import { tableResponse } from "@/lib/table";
@@ -13,7 +13,7 @@ const HEAD = ["Employee ID", "Name", "Email", "Working Days", "Absent Days (LOP)
   "Net Pay", "PF (Employer)", "ESIC (Employer)", "Admin Charges", "CTC", "Salary Date", "Salary Credited", "PF Date", "PF Deposited", "Published"];
 
 export const GET = handler(async (req: Request) => {
-  const u = await requireUser("hr");
+  const u = await requireHr();
   const url = new URL(req.url);
   const m = monthZ.safeParse(url.searchParams.get("m"));
   if (!m.success) throw new HttpError(400, "Invalid month");

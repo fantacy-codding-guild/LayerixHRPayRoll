@@ -3,14 +3,14 @@ import { db } from "@/lib/db";
 import { Company, Payslip, User } from "@/lib/models";
 import { handler, body, ok, HttpError } from "@/lib/api";
 import { monthZ } from "@/lib/validate";
-import { requireUser } from "@/lib/auth";
+import { requireHr } from "@/lib/auth";
 import { daysInMonth, payrollFilter } from "@/lib/payroll";
 import { loadCtx, newSlip } from "@/lib/payservice";
 import { assertUnlocked } from "@/lib/workflow";
 import { audit } from "@/lib/audit";
 
 export const GET = handler(async (req: Request) => {
-  const u = await requireUser("hr");
+  const u = await requireHr();
   const p = monthZ.safeParse(new URL(req.url).searchParams.get("m"));
   if (!p.success) throw new HttpError(400, "Invalid month");
   await db();
@@ -25,7 +25,7 @@ export const GET = handler(async (req: Request) => {
 // Generate draft payslips for every eligible employee who doesn't have one yet.
 // Attendance, leave, loan EMIs, custom components and (if enabled) TDS are filled in automatically.
 export const POST = handler(async (req: Request) => {
-  const u = await requireUser("hr");
+  const u = await requireHr();
   const { m } = await body(req, z.object({ m: monthZ }));
   await db();
   const co = await Company.findById(u.cid);
