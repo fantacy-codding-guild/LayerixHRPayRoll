@@ -6,7 +6,7 @@ import { useApi, type Any } from "./hooks";
 
 // Everyone's document folders at a glance, for HR and Finance: who is missing what, what waits for checking, what expires.
 
-const STORE: Record<string, string> = { layerix: "Layerix storage", m365: "Microsoft 365 (SharePoint)", webdav: "your NAS", s3: "your S3 bucket" };
+const STORE: Record<string, string> = { layerix: "Mayura storage", m365: "Microsoft 365 (SharePoint)", webdav: "your NAS", s3: "your S3 bucket" };
 const FILTERS = [["", "Everyone"], ["missing", "Missing documents"], ["pending", "Waiting for checking"], ["expiring", "Expiring soon"]] as const;
 
 export default function DocsOverview({ base, setupHref }: { base: string; setupHref: string }) {

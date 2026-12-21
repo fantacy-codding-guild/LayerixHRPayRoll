@@ -34,4 +34,4 @@ Build order: 4a ledger, 4b calendar and pay groups and reminders, 4c bank templa
 - Show failed lines and a per-batch reconciliation.
 
 ## Done when
-All 7 acceptance checks in `layerix-master-plan-status-and-feature-map.md` section 6.4 pass.
+All 7 acceptance checks in `docs/planning/master-plan-and-status.md` section 6.4 pass.

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 196 48" width="784" height="192">
+  <path d="M24 3 C31 11 38 19 38 28 A14 14 0 0 1 10 28 C10 19 17 11 24 3 Z" fill="#00737f"/>
+  <ellipse cx="24" cy="29" rx="9.5" ry="10.5" fill="#d4af37"/>
+  <ellipse cx="24" cy="30" rx="6.6" ry="7.4" fill="#2fa3a9"/>
+  <ellipse cx="24" cy="31" rx="3.6" ry="4.3" fill="#1b2a6b"/>
+  <path d="M24 42 Q24.5 45 23 47" stroke="#003d44" stroke-width="1.6" fill="none" stroke-linecap="round"/>
+  <text x="50" y="28" font-family="Georgia, serif" font-size="25" font-weight="600" fill="#003d44">Mayura</text>
+  <text x="51" y="42" font-family="Arial, sans-serif" font-size="9.6" font-weight="600" fill="#00737f" letter-spacing="2">HR &amp; PAYROLL</text>
+</svg>

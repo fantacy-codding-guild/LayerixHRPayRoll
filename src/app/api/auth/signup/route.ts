@@ -34,7 +34,7 @@ export const POST = handler(async (req: Request) => {
   if (await User.exists({ email })) {
     await newSignupNonce(); // the same cookie as a real signup gets, so the reply looks the same
     // same answer as a new address; the owner is told by email instead (no account discovery)
-    void sendMail(email, "You already have a Layerix account", layout("You already have an account", "Someone tried to sign up with this email address. You already have an account: sign in, or use Forgot password on the sign-in page. If it wasn't you, you can ignore this email."));
+    void sendMail(email, "You already have a Mayura account", layout("You already have an account", "Someone tried to sign up with this email address. You already have an account: sign in, or use Forgot password on the sign-in page. If it wasn't you, you can ignore this email."));
     return ok({ verify: true });
   }
   const prev = await Signup.findOne({ email }).select("sentAt").lean<{ sentAt?: number }>();

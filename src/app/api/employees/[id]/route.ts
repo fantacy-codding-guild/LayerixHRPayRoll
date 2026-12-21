@@ -58,6 +58,9 @@ export const PUT = handler(async (req: Request, { params }: Ctx) => {
   // access flags are role management: only company-wide role.manage may change them
   if (!hasCompanyWide(actor, "role.manage")) for (const k of ["mscope", "fin", "seeSal"] as const) (d as Record<string, unknown>)[k] = before[k] ?? (k === "mscope" ? "" : false);
   const { mgr, ...rest } = d;
+  // encrypted fields that didn't change are left as stored: re-sealing them would rewrite ciphertext for nothing
+  // (and hide which values `migrate:keys` still has to move to the company key)
+  for (const k of ["acc", "pan"] as const) if (norm(before[k]) === norm(rest[k])) delete rest[k];
   Object.assign(e, rest);
   e.mgr = mgr || undefined;
   e.branchId = ids.branchId || undefined;

@@ -216,7 +216,9 @@ try {
   check("wrong key -> 401", r.status === 401);
   r = await call("POST", "/api/biometric/events", { body: { events: [{ id: "e1", code: "77", ts: new Date().toISOString() }] } });
   check("no key -> 401", r.status === 401);
-  const t0 = Date.parse(`${today}T03:30:00Z`); // 09:00 IST
+  // punches are for yesterday: a full 09:00 to 17:30 day that is always in the past, whatever time the suite runs
+  const pday = new Date(Date.parse(`${today}T00:00:00Z`) - 86400e3).toISOString().slice(0, 10);
+  const t0 = Date.parse(`${pday}T03:30:00Z`); // 09:00 IST
   const evs = [
     { id: "e1", code: "77", ts: new Date(t0).toISOString() },                   // Sita by device number -> in 09:00
     { id: "e2", code: "77", ts: Math.floor((t0 + 8.5 * 3600e3) / 1000) },        // epoch seconds -> out 17:30
@@ -225,17 +227,17 @@ try {
     { id: "e5", code: "77", ts: new Date(Date.now() - 10 * 86400e3).toISOString() }, // 10 days old: replay
     { id: "e6", code: "77", ts: new Date(Date.now() + 3600e3).toISOString() },   // an hour ahead
   ];
-  await C("atts").insertOne({ cid, uid: P.emp3._id, d: today, s: "WFH", by: P.hr._id, bn: "HR Eight", why: "on site visit" });
+  await C("atts").insertOne({ cid, uid: P.emp3._id, d: pday, s: "WFH", by: P.hr._id, bn: "HR Eight", why: "on site visit" });
   r = await bio(evs);
   check("batch counted: 2 accepted, 1 kept manual, 1 unknown, 2 refused", r.status === 200 && r.j.accepted === 2 && r.j.skipped === 1 && r.j.unknown === 1 && r.j.rejected === 2, JSON.stringify(r.j));
-  const s1 = await C("atts").findOne({ uid: P.emp2._id, d: today });
+  const s1 = await C("atts").findOne({ uid: P.emp2._id, d: pday });
   check("first punch = in, last = out, present, from the device", s1?.tin === "09:00" && s1.tout === "17:30" && s1.s === "P" && s1.src === "bio", JSON.stringify(s1));
-  check("a day HR filled is never changed", (await C("atts").findOne({ uid: P.emp3._id, d: today })).s === "WFH");
+  check("a day HR filled is never changed", (await C("atts").findOne({ uid: P.emp3._id, d: pday })).s === "WFH");
   check("the other company's E801 is untouched (codes are per company)", !(await C("atts").findOne({ uid: P.other._id })));
   r = await bio(evs);
   check("the same events again are ignored (idempotent)", r.status === 200 && r.j.duplicate === 6 && r.j.accepted === 0, JSON.stringify(r.j));
   r = await bio([{ id: "e7", code: "77", ts: new Date(t0 + 3600e3).toISOString() }]);
-  check("a punch in the middle of the day changes neither in nor out", r.j.accepted === 1 && (await C("atts").findOne({ uid: P.emp2._id, d: today })).tin === "09:00" && (await C("atts").findOne({ uid: P.emp2._id, d: today })).tout === "17:30");
+  check("a punch in the middle of the day changes neither in nor out", r.j.accepted === 1 && (await C("atts").findOne({ uid: P.emp2._id, d: pday })).tin === "09:00" && (await C("atts").findOne({ uid: P.emp2._id, d: pday })).tout === "17:30");
   r = await call("GET", "/api/settings/biometric", { cookie: hrC });
   check("HR sees unknown device numbers to fix", r.j.unknownCodes?.includes("9999"));
   const kid = r.j.keys[0]._id;

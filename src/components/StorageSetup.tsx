@@ -7,7 +7,7 @@ import { useApi, useSubmit, type Any } from "@/components/hooks";
 type P = "layerix" | "m365" | "webdav" | "s3";
 
 const OPTIONS: { id: P; title: string; blurb: string; tag?: string }[] = [
-  { id: "layerix", title: "Layerix storage", blurb: "No setup. We keep the files for you. Charged by storage used.", tag: "Easiest" },
+  { id: "layerix", title: "Mayura storage", blurb: "No setup. We keep the files for you. Charged by storage used.", tag: "Easiest" },
   { id: "m365", title: "Microsoft 365 (SharePoint)", blurb: "Files stay in a SharePoint site in your own Microsoft 365.", tag: "Your cloud" },
   { id: "webdav", title: "NAS: Synology, QNAP, Nextcloud", blurb: "Files stay on your own NAS, reached over HTTPS.", tag: "Your hardware" },
   { id: "s3", title: "S3-compatible bucket", blurb: "AWS S3, Cloudflare R2, Wasabi, MinIO or Synology C2, in your account.", tag: "Your cloud" },
@@ -69,7 +69,7 @@ function Progress({ at }: { at: number }) {
 function Layout({ p, root }: { p: P; root: string }) {
   if (p === "layerix") return null;
   return (
-    <Card className="mt-6" title="What you will see in your storage" subtitle="Layerix files everything into one folder per company, so HR can also browse it directly.">
+    <Card className="mt-6" title="What you will see in your storage" subtitle="Mayura files everything into one folder per company, so HR can also browse it directly.">
       <pre className="overflow-x-auto rounded-lg bg-slate-900 p-4 font-mono text-[12px] leading-relaxed text-slate-100">{`${root}/
 └── <company id>/
     ├── employees/
@@ -80,7 +80,7 @@ function Layout({ p, root }: { p: P; root: string }) {
     │   │   └── offer/        offer letter …
     │   └── E002/ …
     └── 2026/12/              expense receipts, by month`}</pre>
-      <p className="mt-3 text-xs text-slate-500">Files get random names (no personal data in file names). Open them through Layerix to keep the access log complete; don&apos;t rename or move them in {p === "m365" ? "SharePoint" : p === "webdav" ? "the NAS" : "the bucket"}, or Layerix can no longer find them.</p>
+      <p className="mt-3 text-xs text-slate-500">Files get random names (no personal data in file names). Open them through Mayura to keep the access log complete; don&apos;t rename or move them in {p === "m365" ? "SharePoint" : p === "webdav" ? "the NAS" : "the bucket"}, or Mayura can no longer find them.</p>
     </Card>
   );
 }
@@ -88,22 +88,22 @@ function Layout({ p, root }: { p: P; root: string }) {
 function Guide({ p }: { p: P }) {
   if (p === "layerix") return (
     <>
-      <p className="text-sm text-slate-700">Nothing to set up. Receipts and documents are kept by Layerix, encrypted in transit, and only people allowed to see a file can open it.</p>
-      <Note>Billing: Layerix storage is charged by the amount stored each month. The usage on this page is what billing will count. Prefer to keep documents yourself? Choose one of the other options at any time.</Note>
+      <p className="text-sm text-slate-700">Nothing to set up. Receipts and documents are kept by Mayura, encrypted in transit, and only people allowed to see a file can open it.</p>
+      <Note>Billing: Mayura storage is charged by the amount stored each month. The usage on this page is what billing will count. Prefer to keep documents yourself? Choose one of the other options at any time.</Note>
     </>
   );
   if (p === "m365") return (
     <>
       <Steps id="m365" items={[
         <>In SharePoint, create a site for HR records, for example <b>HR Records</b>. Keep its members to HR only. Copy its address, like <Code>https://yourcompany.sharepoint.com/sites/HRRecords</Code>.</>,
-        <>Open the <b>Microsoft Entra admin centre</b> (entra.microsoft.com), then <b>Applications, App registrations, New registration</b>. Name: <b>Layerix Payroll storage</b>. Account type: <i>this organisational directory only</i>. From its Overview page, copy the <b>Application (client) ID</b> and the <b>Directory (tenant) ID</b>.</>,
+        <>Open the <b>Microsoft Entra admin centre</b> (entra.microsoft.com), then <b>Applications, App registrations, New registration</b>. Name: <b>Mayura Payroll storage</b>. Account type: <i>this organisational directory only</i>. From its Overview page, copy the <b>Application (client) ID</b> and the <b>Directory (tenant) ID</b>.</>,
         <><b>Certificates &amp; secrets, New client secret</b>, 24 months. Copy the <b>Value</b> (not the Secret ID): it is shown only once. Note the expiry date and paste a new secret here before then.</>,
         <><b>API permissions, Add a permission, Microsoft Graph, Application permissions</b>: tick <Code>Sites.Selected</Code>, add it, then press <b>Grant admin consent</b>. This permission opens no site on its own.</>,
-        <>Allow the app into <b>this one site only</b> (a SharePoint administrator does this once), with PnP PowerShell: <Code>Grant-PnPAzureADAppSitePermission -AppId &lt;client ID&gt; -DisplayName &quot;Layerix Payroll storage&quot; -Site &lt;site address&gt; -Permissions Write</Code>. In newer PnP versions the command is <Code>Grant-PnPEntraIDAppSitePermission</Code>.</>,
-        <>Fill in the form and press <b>Test connection</b>. Layerix writes, reads and deletes a small test file in the folder you name.</>,
+        <>Allow the app into <b>this one site only</b> (a SharePoint administrator does this once), with PnP PowerShell: <Code>Grant-PnPAzureADAppSitePermission -AppId &lt;client ID&gt; -DisplayName &quot;Mayura Payroll storage&quot; -Site &lt;site address&gt; -Permissions Write</Code>. In newer PnP versions the command is <Code>Grant-PnPEntraIDAppSitePermission</Code>.</>,
+        <>Fill in the form and press <b>Test connection</b>. Mayura writes, reads and deletes a small test file in the folder you name.</>,
       ]} />
       <Note tone="amber"><b>Why not OneDrive?</b> A OneDrive belongs to one person and is deleted some time after they leave. A SharePoint site belongs to the company, so records survive staff changes. OneDrive addresses are refused on purpose.</Note>
-      <Note><b>Keep records for 8 years:</b> if your Microsoft 365 plan includes retention policies (Microsoft Purview), apply one to this site. Layerix itself never deletes a submitted receipt.</Note>
+      <Note><b>Keep records for 8 years:</b> if your Microsoft 365 plan includes retention policies (Microsoft Purview), apply one to this site. Mayura itself never deletes a submitted receipt.</Note>
     </>
   );
   if (p === "webdav") return (
@@ -111,18 +111,18 @@ function Guide({ p }: { p: P }) {
       <p className="mb-3 text-sm font-medium text-slate-800">Synology (DSM 7)</p>
       <Steps id="webdav" items={[
         <><b>Package Centre</b>: install <b>WebDAV Server</b>. Open it, tick <b>Enable HTTPS</b> (port 5006) and leave HTTP off.</>,
-        <><b>Control Panel, Shared Folder, Create</b>: <Code>LayerixHR</Code>.</>,
-        <><b>Control Panel, User, Create</b>: <Code>layerix-app</Code> with a long random password. Give it Read/Write on <Code>LayerixHR</Code> only (No access everywhere else), and under Applications allow only WebDAV.</>,
+        <><b>Control Panel, Shared Folder, Create</b>: <Code>MayuraHR</Code>.</>,
+        <><b>Control Panel, User, Create</b>: <Code>mayura-app</Code> with a long random password. Give it Read/Write on <Code>MayuraHR</Code> only (No access everywhere else), and under Applications allow only WebDAV.</>,
         <>Give the NAS a public HTTPS name: <b>Control Panel, External Access, DDNS</b> (for example <Code>yourcompany.synology.me</Code>), then <b>Security, Certificate, Add, Let&apos;s Encrypt</b> for that name.</>,
-        <>On your router, forward TCP port <b>5006</b> to the NAS. In <b>Control Panel, Security, Firewall</b>, allow port 5006 only from the Layerix server&apos;s IP address (ask us for it).</>,
-        <>Address: <Code>https://yourcompany.synology.me:5006/LayerixHR</Code>, user <Code>layerix-app</Code> and its password. Press <b>Test connection</b>.</>,
+        <>On your router, forward TCP port <b>5006</b> to the NAS. In <b>Control Panel, Security, Firewall</b>, allow port 5006 only from the Mayura server&apos;s IP address (ask us for it).</>,
+        <>Address: <Code>https://yourcompany.synology.me:5006/MayuraHR</Code>, user <Code>mayura-app</Code> and its password. Press <b>Test connection</b>.</>,
       ]} />
       <p className="mb-2 mt-5 text-sm font-medium text-slate-800">QNAP or Nextcloud</p>
       <ul className="list-disc space-y-1.5 pl-5 text-sm text-slate-700">
         <li>QNAP: <b>Control Panel, Network &amp; File Services, Win/Mac/NFS/WebDAV</b>, enable WebDAV (HTTPS). Address: <Code>https://&lt;your name&gt;:8081/&lt;share&gt;</Code>.</li>
-        <li>Nextcloud: <Code>https://cloud.yourcompany.com/remote.php/dav/files/&lt;user&gt;/LayerixHR</Code>, with an <b>app password</b> (Settings, Security).</li>
+        <li>Nextcloud: <Code>https://cloud.yourcompany.com/remote.php/dav/files/&lt;user&gt;/MayuraHR</Code>, with an <b>app password</b> (Settings, Security).</li>
       </ul>
-      <Note tone="amber"><b>NAS only on the office network?</b> Layerix&apos;s cloud server can&apos;t reach it: QuickConnect and LAN addresses don&apos;t work here. Do steps 4 and 5, or run Layerix inside your office (self-hosted). <b>Back the NAS up</b> (Hyper Backup or Snapshot Replication): if the NAS fails without a backup, the bills are gone.</Note>
+      <Note tone="amber"><b>NAS only on the office network?</b> Mayura&apos;s cloud server can&apos;t reach it: QuickConnect and LAN addresses don&apos;t work here. Do steps 4 and 5, or run Mayura inside your office (self-hosted). <b>Back the NAS up</b> (Hyper Backup or Snapshot Replication): if the NAS fails without a backup, the bills are gone.</Note>
     </>
   );
   return (
@@ -211,7 +211,7 @@ export default function StorageSetup() {
             {!Object.keys(d.usage ?? {}).length && <p className="text-slate-500">No files stored yet.</p>}
           </div>
         </div>
-        {layerixUse && d.provider === "layerix" && <p className="mt-3 border-t border-slate-100 pt-3 text-xs text-slate-500">Layerix storage is billed on the amount stored ({size(layerixUse.bytes)} now).</p>}
+        {layerixUse && d.provider === "layerix" && <p className="mt-3 border-t border-slate-100 pt-3 text-xs text-slate-500">Mayura storage is billed on the amount stored ({size(layerixUse.bytes)} now).</p>}
       </Card>
 
       <div className="mb-6 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
@@ -227,7 +227,7 @@ export default function StorageSetup() {
 
       <div className="grid gap-6 lg:grid-cols-5">
         <Card className="lg:col-span-3" title="How to set it up"><Guide p={p} /></Card>
-        <Card className="lg:col-span-2" title={p === "layerix" ? "Use Layerix storage" : "Connection details"}>
+        <Card className="lg:col-span-2" title={p === "layerix" ? "Use Mayura storage" : "Connection details"}>
           <form onSubmit={test} className="space-y-4">
             {p === "m365" && <>
               <Input label="Directory (tenant) ID" required value={form.tenant} onChange={(e) => set("tenant", e.target.value)} placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" />
@@ -237,8 +237,8 @@ export default function StorageSetup() {
               <Input label="Folder in the site's Documents library" value={form.folder} onChange={(e) => set("folder", e.target.value)} />
             </>}
             {p === "webdav" && <>
-              <Input label="Folder address (HTTPS)" required value={form.url} onChange={(e) => set("url", e.target.value)} placeholder="https://yourcompany.synology.me:5006/LayerixHR" hint={d.allowPrivate ? "Self-hosted: office network addresses are allowed." : undefined} />
-              <Input label="User name" required autoComplete="off" value={form.user} onChange={(e) => set("user", e.target.value)} placeholder="layerix-app" />
+              <Input label="Folder address (HTTPS)" required value={form.url} onChange={(e) => set("url", e.target.value)} placeholder="https://yourcompany.synology.me:5006/MayuraHR" hint={d.allowPrivate ? "Self-hosted: office network addresses are allowed." : undefined} />
+              <Input label="User name" required autoComplete="off" value={form.user} onChange={(e) => set("user", e.target.value)} placeholder="mayura-app" />
               <Input label="Password" type="password" autoComplete="new-password" required={!keepSecret} value={secret} onChange={(e) => { setSecret(e.target.value); setTested(""); }} placeholder={keepSecret ? "Saved. Leave blank to keep it." : ""} />
             </>}
             {p === "s3" && <>
@@ -251,7 +251,7 @@ export default function StorageSetup() {
               <Input label="Secret access key" type="password" autoComplete="new-password" required={!keepSecret} value={secret} onChange={(e) => { setSecret(e.target.value); setTested(""); }} placeholder={keepSecret ? "Saved. Leave blank to keep it." : ""} />
               <Check label="Path-style addresses (needed for MinIO, R2 and most NAS)" checked={!!form.pathStyle} onChange={(e) => set("pathStyle", e.target.checked)} />
             </>}
-            {p === "layerix" && <p className="text-sm text-slate-600">{d.provider === "layerix" ? "You are using Layerix storage." : "New documents will be stored by Layerix. Files already in your own storage stay there."}</p>}
+            {p === "layerix" && <p className="text-sm text-slate-600">{d.provider === "layerix" ? "You are using Mayura storage." : "New documents will be stored by Mayura. Files already in your own storage stay there."}</p>}
 
             <div className="flex flex-wrap gap-2 border-t border-slate-100 pt-4">
               {p !== "layerix" && <Btn variant="sec" disabled={busy}>{busy ? "Testing..." : "Test connection"}</Btn>}

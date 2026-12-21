@@ -12,7 +12,7 @@ const HELP: Record<Action, string> = {
   resume: "They can sign in again straight away.",
   hold: "Nothing of this company can be deleted while the hold is on: they can't schedule deletion and scheduled deletions wait.",
   release: "Deletion becomes possible again. A deletion they scheduled earlier goes ahead once its date has passed.",
-  purge: "Their 30-day wait is over. This removes every record, their Layerix files and their encryption key, for good.",
+  purge: "Their 30-day wait is over. This removes every record, their Mayura files and their encryption key, for good.",
 };
 const DONE: Record<Action, string> = { suspend: "suspended, everyone is signed out", resume: "active again", hold: "on legal hold", release: "legal hold released", purge: "deleted" };
 const day = (d: string) => new Date(d).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
@@ -49,7 +49,7 @@ export default function PlatformPage() {
       <div className="mb-6 grid gap-4 sm:grid-cols-4">
         <Stat label="Companies" value={totals.cos} />
         <Stat label="Seats this month" value={totals.seats} sub={`${totals.emps} active employees`} />
-        <Stat label="Layerix storage" value={size(totals.bytes)} />
+        <Stat label="Mayura storage" value={size(totals.bytes)} />
         <Stat label="Suspended" value={totals.susp} tone={totals.susp ? "amber" : "brand"} />
       </div>
       {act && (

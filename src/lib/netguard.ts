@@ -38,13 +38,13 @@ export const allowPrivateStorage = () => process.env.ALLOW_PRIVATE_STORAGE === "
 /** Checks a company-supplied server address before saving it. Returns an error message, or null. */
 export function urlProblem(raw: string, allowPrivate = allowPrivateStorage()): string | null {
   let u: URL;
-  try { u = new URL(raw); } catch { return "Enter a full address, like https://nas.yourcompany.com:5006/LayerixHR"; }
+  try { u = new URL(raw); } catch { return "Enter a full address, like https://nas.yourcompany.com:5006/MayuraHR"; }
   if (u.protocol !== "https:" && !(allowPrivate && u.protocol === "http:")) return "The address must start with https:// (files and passwords must travel encrypted)";
   if (u.username || u.password) return "Don't put the user name or password in the address: use the fields for them";
   const host = u.hostname.replace(/^\[|\]$/g, "");
   if (net.isIP(host) && isNeverIp(host)) return "That address isn't allowed";
   if (!allowPrivate && (host === "localhost" || host.endsWith(".local") || host.endsWith(".internal") || (net.isIP(host) && isPrivateIp(host))))
-    return "That address is on a private network, which the Layerix server can't reach. Use the NAS's public HTTPS address (see the guide).";
+    return "That address is on a private network, which the Mayura server can't reach. Use the NAS's public HTTPS address (see the guide).";
   return null;
 }
 

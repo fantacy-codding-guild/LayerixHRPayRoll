@@ -48,7 +48,7 @@ export function DataCard({ companyName }: { companyName: string }) {
           <p className="text-sm font-medium text-slate-800">Delete this company</p>
           {p?.pending ? (
             <div className="mt-2 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-              <p><b>Deletion is scheduled for {day(p.pending.due)}</b>{p.pending.by ? `, requested by ${p.pending.by}` : ""}. Until then everything works as normal. After that date every record, file in Layerix storage and the company&apos;s encryption key are removed for good.</p>
+              <p><b>Deletion is scheduled for {day(p.pending.due)}</b>{p.pending.by ? `, requested by ${p.pending.by}` : ""}. Until then everything works as normal. After that date every record, file in Mayura storage and the company&apos;s encryption key are removed for good.</p>
               <div className="mt-3"><Btn type="button" variant="sec" disabled={busy} onClick={() => act(() => api("/api/company/deletion", "DELETE"), "Deletion cancelled. Nothing will be removed.")}>Cancel deletion</Btn></div>
             </div>
           ) : !asking ? (

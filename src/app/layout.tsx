@@ -6,7 +6,7 @@ import "./globals.css";
 const sans = Inter({ subsets: ["latin"], variable: "--font-inter", display: "swap" });
 const serif = Source_Serif_4({ subsets: ["latin"], variable: "--font-source-serif", display: "swap" });
 
-export const metadata: Metadata = { title: "HR Payroll", description: "HR & payroll portal" };
+export const metadata: Metadata = { title: "Mayura HR & Payroll", description: "Mayura: HR, payroll, attendance, expenses and payments for Indian companies" };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (

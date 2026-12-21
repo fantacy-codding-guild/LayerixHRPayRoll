@@ -2,7 +2,7 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { Company, User } from "@/lib/models";
 import { handler, body, ok, HttpError } from "@/lib/api";
-import { requireHrAdmin } from "@/lib/auth";
+import { dropCompanySessions, requireHrAdmin } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 
 // Phase 9: company security policy. mfaRequired = HR, Finance and the owner must sign in with two-step login.
@@ -26,6 +26,7 @@ export const PUT = handler(async (req: Request) => {
   if (!u.mfaOk) throw new HttpError(403, "Turn on two-step login for your own account and sign in with a code first");
   await db();
   await Company.updateOne({ _id: u.cid }, { $set: { mfaRequired } });
+  dropCompanySessions(u.cid);
   await audit(u, "update", "settings", u.cid, mfaRequired ? "Two-step login made required for HR, Finance and the owner" : "Two-step login no longer required");
   return ok();
 });

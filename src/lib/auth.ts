@@ -16,6 +16,9 @@ export type SessionUser = { _id: any; cid: any; role: "hr" | "md" | "emp" | "fin
 // (the free MongoDB tier is capped at about 100 operations/second). Password change or exit takes effect within 20 s.
 const cache = new Map<string, { u: SessionUser | null; exp: number }>();
 export const dropSession = (uid: string) => { for (const [k, v] of cache) if (v.u && String(v.u._id) === uid) cache.delete(k); };
+/** A company-wide rule changed (e.g. two-step login made required): forget its cached sessions on this server now.
+ *  Other servers pick it up when their entry expires (20 s at most). */
+export const dropCompanySessions = (cid: unknown) => { for (const [k, v] of cache) if (v.u && String(v.u.cid) === String(cid)) cache.delete(k); };
 
 /** Signs a session token. Browsers get it as an httpOnly cookie; the mobile app (header x-client: mobile) also receives it in the response body. */
 /** `mfa: true` marks a session that was opened with a two-step code: only those can release payments. */

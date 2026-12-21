@@ -1,6 +1,18 @@
-# Layerix HR & Payroll
+<img src="docs/brand/mayura-logo.svg" alt="Mayura HR & Payroll" height="64">
 
-Next.js 16 (App Router) + MongoDB (Mongoose). HR, payroll, approvals, expenses and payments for one company per account.
+# Mayura HR & Payroll
+
+Next.js 16 (App Router) + MongoDB (Mongoose). HR, payroll, attendance, approvals, expenses and payments for Indian
+companies; one install serves many companies, each seeing only its own data.
+
+| Document | For |
+|---|---|
+| [docs/SETUP-AND-CUSTOMER-GUIDE.md](docs/SETUP-AND-CUSTOMER-GUIDE.md) | Installing Mayura, and how a customer company uses it |
+| [docs/LAUNCH-CHECKLIST.md](docs/LAUNCH-CHECKLIST.md) | What to do by hand before launch: accounts, API keys, free options, sign-offs |
+| [docs/TEST-REPORT.md](docs/TEST-REPORT.md) | The full test run and its results |
+| [docs/MARKET-AND-USP.md](docs/MARKET-AND-USP.md) | Competitors, differences, unique selling points |
+| [docs/runbooks.md](docs/runbooks.md) | Running it: backups, keys, incidents, releases |
+| [docs/planning/](docs/planning/) | The phase plan and status |
 
 ## Run it
 

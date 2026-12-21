@@ -50,3 +50,6 @@ coverage/
 .env*
 *.tsbuildinfo
 !.env.example
+
+# personal Claude Code permissions (never commit)
+.claude/settings.local.json

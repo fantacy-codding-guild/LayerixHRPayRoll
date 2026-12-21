@@ -49,7 +49,7 @@ export default function Login() {
   };
 
   if (ticket) return (
-    <AuthShell title="Two-step login" subtitle="Open your authenticator app and enter the 6-digit code for Layerix Payroll.">
+    <AuthShell title="Two-step login" subtitle="Open your authenticator app and enter the 6-digit code for Mayura Payroll.">
       <Msg err={err} />
       <form onSubmit={verify} className="space-y-4">
         <Input label="Code" required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={20} value={code} onChange={(e) => setCode(e.target.value)} hint="Lost your phone? Enter one of your recovery codes instead." />

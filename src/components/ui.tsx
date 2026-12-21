@@ -5,9 +5,29 @@ import { Icon } from "./icons";
 export const inputCls =
   "w-full rounded-lg border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 shadow-sm placeholder:text-slate-400 focus:border-brand-500 focus:outline-none focus:ring-2 focus:ring-brand-500/20 disabled:bg-slate-100 disabled:text-slate-500";
 
-export function Logo({ className = "h-9" }: { className?: string }) {
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img src="/layerix-logo.png" alt="Layerix Networking Experts" className={`w-auto ${className}`} />;
+/** Mayura's mark: a peacock-feather eye (teal, turquoise, gold, indigo heart) and a classic serif wordmark.
+ *  Inline SVG so it stays sharp at any size and uses the page's serif font. `dark` = for teal backgrounds. */
+export function Logo({ className = "h-9", dark = false }: { className?: string; dark?: boolean }) {
+  return (
+    <svg viewBox="0 0 196 48" role="img" aria-label="Mayura HR and Payroll" className={`w-auto ${className}`}>
+      <FeatherEye dark={dark} />
+      <text x="50" y="28" className="font-serif" fontSize="25" fontWeight="600" fill={dark ? "#ffffff" : "#003d44"}>Mayura</text>
+      <text x="51" y="42" fontSize="9.6" fontWeight="600" fill={dark ? "#7fd3d8" : "#00737f"} letterSpacing="2">HR &amp; PAYROLL</text>
+    </svg>
+  );
+}
+
+/** The feather eye alone, drawn in a 48 x 48 box. */
+export function FeatherEye({ dark = false }: { dark?: boolean }) {
+  return (
+    <g>
+      <path d="M24 3 C31 11 38 19 38 28 A14 14 0 0 1 10 28 C10 19 17 11 24 3 Z" fill={dark ? "#0a8f99" : "#00737f"} />
+      <ellipse cx="24" cy="29" rx="9.5" ry="10.5" fill="#d4af37" />
+      <ellipse cx="24" cy="30" rx="6.6" ry="7.4" fill="#2fa3a9" />
+      <ellipse cx="24" cy="31" rx="3.6" ry="4.3" fill="#1b2a6b" />
+      <path d="M24 42 Q24.5 45 23 47" stroke={dark ? "#7fd3d8" : "#003d44"} strokeWidth="1.6" fill="none" strokeLinecap="round" />
+    </g>
+  );
 }
 
 export function Input({ label, hint, ...p }: { label: string; hint?: string } & InputHTMLAttributes<HTMLInputElement>) {
@@ -151,7 +171,7 @@ export function AuthShell({ title, subtitle, children, wide = false }: { title: 
             ))}
           </ul>
         </div>
-        <p className="relative text-xs text-brand-200">&copy; Layerix Networking Experts Pvt Ltd</p>
+        <p className="relative text-xs text-brand-200">&copy; Mayura HR &amp; Payroll</p>
       </aside>
       <main className="flex flex-1 justify-center overflow-y-auto px-5 py-10 sm:items-center">
         <div className={`w-full animate-rise ${wide ? "max-w-3xl" : "max-w-md"}`}>
