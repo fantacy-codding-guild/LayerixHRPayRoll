@@ -242,6 +242,15 @@ try {
   check("finance for another branch sees no payments and no batches of this one", r.status === 200 && r.j.items.length === 0 && r.j.batches.length === 0, `${r.status} items=${r.j.items?.length} batches=${r.j.batches?.length}`);
   r = await call(P.far, "GET", "/api/batches");
   check("...the batch list too", r.status === 200 && r.j.items.length === 0, `${r.status} ${r.j.items?.length}`);
+  // a batch whose out-of-reach line failed (batchId cleared) must stay hidden: visibility follows the batch's own item list
+  const delhi = mk("Delhi Staff", { branch: "Delhi" });
+  await C("users").insertOne(delhi);
+  const mixedId = new ObjectId();
+  // only the Delhi line still points at the batch; Alpha's line in it has since left (as a failed line does)
+  const dPay = await C("payables").insertOne({ cid, uid: delhi._id, source: "reimbursement", sourceId: new ObjectId(), amount: 900, label: "Delhi claim", status: "paid", batchId: mixedId, hist: [], __v: 0 });
+  const mixed = await C("batches").insertOne({ _id: mixedId, cid, no: 900, items: [dPay.insertedId, new ObjectId(ids.reimb)], total: 2100, by: P.hr._id, bn: "HR Maker", st: "paid", ledger: true, at: new Date() });
+  r = await call(P.far, "GET", "/api/payables");
+  check("a batch mixing Delhi and other people stays hidden from Delhi finance, even after its lines leave it", !r.j.batches.some((b) => b._id === String(mixed.insertedId)), JSON.stringify(r.j.batches?.map((b) => b.no)));
   r = await call(P.hr, "POST", "/api/payables/hold", { ids: [String(own.insertedId)], hold: true, reason: "my own" });
   check("nobody can hold or unhold their own payment", r.status === 403, `${r.status}`);
 

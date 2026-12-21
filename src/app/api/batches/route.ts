@@ -16,5 +16,5 @@ export const POST = handler(async (req: Request) => {
 export const GET = handler(async () => {
   const u = await requireUser();
   await db();
-  return ok({ items: await visibleBatches(u, 50) });
+  return ok({ items: (await visibleBatches(u, 50)).map((b: { items: unknown[] }) => ({ ...b, n: b.items.length, items: undefined })) }); // counts, not item ids
 });

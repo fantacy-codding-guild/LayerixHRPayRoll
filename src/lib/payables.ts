@@ -180,11 +180,18 @@ export async function visibleBatches(u: SessionUser, limit = 40) {
   const reach = reachFilter(actor, "payable.view");
   if (!Object.keys(reach).length) return Batch.find({ cid: u.cid }).sort({ no: -1 }).limit(limit).select(select).lean();
   const mine = new Set((await User.find({ cid: u.cid, ...reach }).select("_id").lean()).map((x: A) => String(x._id)));
-  const rows: A[] = await Payable.find({ cid: u.cid, batchId: { $exists: true, $ne: null } }).select("batchId uid").lean();
-  const ok = new Map<string, boolean>();
-  for (const r of rows) { const k = String(r.batchId); ok.set(k, (ok.get(k) ?? true) && mine.has(String(r.uid))); }
-  const ids = [...ok].filter(([, v]) => v).map(([k]) => new Types.ObjectId(k));
-  return Batch.find({ cid: u.cid, _id: { $in: ids } }).sort({ no: -1 }).limit(limit).select(select).lean();
+  // Decide from the batch's own item list, which never changes. (A payment's batchId is cleared when it fails or the
+  // batch is cancelled, so it can't be used here.) Ledger batches list payables; older batches list requests.
+  const batches: A[] = await Batch.find({ cid: u.cid }).sort({ no: -1 }).limit(500).select(select).lean();
+  const ledgerIds = batches.filter((b) => b.ledger).flatMap((b) => b.items);
+  const reqIds = batches.filter((b) => !b.ledger).flatMap((b) => b.items);
+  const [pays, reqs] = await Promise.all([
+    Payable.find({ cid: u.cid, _id: { $in: ledgerIds } }).select("uid").lean(),
+    Req.find({ cid: u.cid, _id: { $in: reqIds } }).select("uid").lean(),
+  ]);
+  const owner = new Map<string, string>([...pays, ...reqs].map((x: A) => [String(x._id), String(x.uid)]));
+  const visible = batches.filter((b) => b.items.length > 0 && b.items.every((id: A) => mine.has(owner.get(String(id)) ?? "")));
+  return visible.slice(0, limit);
 }
 
 /** An employee's own payments: salary and claims kept apart, paid and pending kept apart. No bank details. */
