@@ -2,33 +2,48 @@ import { db } from "@/lib/db";
 import { Company, Payslip, User } from "@/lib/models";
 import { handler, body, ok, HttpError } from "@/lib/api";
 import { bulkZ } from "@/lib/validate";
-import { requireHr, requireMfa } from "@/lib/auth";
+import { requireMfa } from "@/lib/auth";
+import { payAccess, payAccessFor } from "@/lib/payscope";
+import { assertNotWithFinance, assertPublishAllowed, settleSubs } from "@/lib/finflow";
 import { isLocked } from "@/lib/workflow";
 import { audit } from "@/lib/audit";
 import { layout, mailOn, sendBatch } from "@/lib/mail";
 import { monthName } from "@/lib/fmt";
 import { assertSlipsFree, syncSlips } from "@/lib/payables";
 import { claimInSalaryMsg, claimLikeEarnings } from "@/lib/separation";
+import { assertPublishable } from "@/lib/precheck";
 
 // Apply publish / credited / PF-deposited / dates to ALL payslips of a month
 export const POST = handler(async (req: Request) => {
-  const u = await requireHr();
+  await db();
+  const a = await payAccess();
+  const u = a.u;
   const { m, ...set } = await body(req, bulkZ);
   if (set.paid !== undefined) requireMfa(u); // marking salary credited releases money
-  await db();
-  const co = await Company.findById(u.cid).select("lockedMonths");
+  const co = await Company.findById(u.cid).select("lockedMonths finFlow");
+  const mine = a.slips({ m }); // branch HR: only their branch's payslips
+  if (set.pub !== undefined) {
+    const pp = await payAccessFor(u, a.actor, "payroll.publish");
+    if (!pp.all && (a.all || (a.uids ?? []).some((x) => !pp.has(x)))) throw new HttpError(403, "You can't publish payslips for everyone in this list");
+    const cur = await Payslip.find(mine).select("finSt pub").lean();
+    assertNotWithFinance(cur);
+    if (set.pub) assertPublishAllowed(co, cur.filter((s: { pub?: boolean }) => !s.pub));
+  }
   if (isLocked(co, m) && set.pub !== undefined) throw new HttpError(423, `${m} is locked. Unlock it to change publishing.`);
 
   // people who are about to see their payslip for the first time
   if (set.pub !== undefined || set.paid !== undefined || set.payDate !== undefined)
-    await assertSlipsFree((await Payslip.find({ cid: u.cid, m }).select("_id").lean()).map((s: { _id: unknown }) => s._id));
+    await assertSlipsFree((await Payslip.find(mine).select("_id").lean()).map((s: { _id: unknown }) => s._id));
   if (set.pub === true) { // publishing pays these: refuse if any payslip carries a claim as a salary earning
-    const bad = (await Payslip.find({ cid: u.cid, m, pub: { $ne: true } }).select("ex").lean()).flatMap((s: { ex?: { n: string; t: string }[] }) => claimLikeEarnings(s.ex));
+    const bad = (await Payslip.find({ ...mine, pub: { $ne: true } }).select("ex").lean()).flatMap((s: { ex?: { n: string; t: string }[] }) => claimLikeEarnings(s.ex));
     if (bad.length) throw new HttpError(400, claimInSalaryMsg([...new Set(bad)]));
+    await assertPublishable(u.cid, m, a.uids); // pre-payroll blockers: negative net pay, impossible days, duplicate Emp IDs
   }
-  const fresh = set.pub === true ? await Payslip.find({ cid: u.cid, m, pub: { $ne: true } }).select("uid").lean() : [];
-  const r = await Payslip.updateMany({ cid: u.cid, m }, { $set: set });
-  await syncSlips(u.cid, { m }, u);
+  const fresh = set.pub === true ? await Payslip.find({ ...mine, pub: { $ne: true } }).select("uid").lean() : [];
+  const ids = (await Payslip.find(mine).select("_id").lean()).map((s: { _id: unknown }) => s._id);
+  const r = await Payslip.updateMany({ _id: { $in: ids } }, { $set: set });
+  await syncSlips(u.cid, { ids }, u);
+  if (set.paid === true) await settleSubs(u.cid, ids);
   await audit(u, "bulk", "payroll", m, `${m}: ${Object.entries(set).map(([k, v]) => `${k}=${v}`).join(", ")} (${r.modifiedCount} payslips)`);
 
   let emailed = 0;

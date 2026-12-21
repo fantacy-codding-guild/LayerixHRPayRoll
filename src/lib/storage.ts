@@ -15,6 +15,8 @@ import { s3Client } from "./s3";
 import { allowPrivateStorage, urlProblem } from "./netguard";
 import { audit } from "./audit";
 import type { SessionUser } from "./auth";
+import { loadActor } from "./org";
+import { hasCompanyWide } from "./permissions";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type A = any;
@@ -126,9 +128,11 @@ async function prepare(u: SessionUser, inp: StorageInput) {
 
 /** Writes, reads back and deletes a small file. Nothing is saved. */
 export async function testStorage(u: SessionUser, inp: StorageInput) {
-  const cid = u.cid;
   const { s, secret } = await prepare(u, inp);
-  const d = build(inp.provider, s, secret);
+  return { ...(await roundTrip(u.cid, build(inp.provider, s, secret))), site: s.siteName };
+}
+
+async function roundTrip(cid: unknown, d: Driver) {
   const t0 = Date.now();
   const id = new mongoose.Types.ObjectId();
   const body = new TextEncoder().encode(`Layerix connection test ${new Date().toISOString()}`);
@@ -140,19 +144,56 @@ export async function testStorage(u: SessionUser, inp: StorageInput) {
   } catch (e) {
     throw new HttpError(400, `Connection test failed: ${(e as Error).message}`);
   }
-  return { ok: true, ms: Date.now() - t0, site: s.siteName };
+  return { ok: true, ms: Date.now() - t0 };
 }
 
-/** Tests, then makes this the company's store for NEW files. The old store's row is kept (its files still open). */
+const where = (p: Provider, s: A) => `${PROVIDER_LABEL[p]}${p === "m365" ? ` (site ${s.siteName || s.siteUrl})` : p === "webdav" ? ` (${new URL(s.url).host})` : p === "s3" ? ` (bucket ${s.bucket})` : ""}`;
+/** Only someone who may already see every document (company-wide document.edit) may decide where documents go. */
+const mayDecide = async (u: SessionUser) => hasCompanyWide(await loadActor(u), "document.edit");
+
+/**
+ * Tests, then makes this the company's store for NEW files. The old store's row is kept (its files still open).
+ * Someone who can't see every document (Finance) only PROPOSES it: pointing storage at a server you control would hand you
+ * every confidential file uploaded afterwards, so an HR admin approves the switch first.
+ */
 export async function saveStorage(u: SessionUser, inp: StorageInput) {
   const test = await testStorage(u, inp);
   const { s, secret } = await prepare(u, inp);
+  if (!(await mayDecide(u))) {
+    await StorageConfig.deleteMany({ cid: u.cid, pending: true });
+    await StorageConfig.create({ cid: u.cid, provider: inp.provider, settings: s, secret: secret || undefined, active: false, pending: true, ok: true, checkedAt: new Date(), by: u._id, bn: u.name });
+    await audit(u, "storage-propose", "settings", u.cid, `Proposed document storage: ${where(inp.provider, s)}; waits for an HR admin`);
+    return { ...test, pending: true };
+  }
+  await activate(u, { provider: inp.provider, settings: s, secret: secret || undefined, by: u._id, bn: u.name });
+  return test;
+}
+
+async function activate(u: SessionUser, c: { provider: Provider; settings: A; secret?: string; by: unknown; bn: string }, pendingId?: unknown) {
   const before: A = await StorageConfig.findOne({ cid: u.cid, active: true }).select("provider").lean();
   await StorageConfig.updateMany({ cid: u.cid, active: true }, { $set: { active: false } });
-  await StorageConfig.create({ cid: u.cid, provider: inp.provider, settings: s, secret: secret || undefined, active: true, ok: true, checkedAt: new Date(), by: u._id, bn: u.name });
+  if (pendingId) await StorageConfig.updateOne({ _id: pendingId }, { $set: { active: true, pending: false, okBy: u._id, okBn: u.name, okAt: new Date(), checkedAt: new Date() } });
+  else await StorageConfig.create({ cid: u.cid, ...c, active: true, ok: true, checkedAt: new Date() });
+  await StorageConfig.deleteMany({ cid: u.cid, pending: true });
   drivers.clear();
-  await audit(u, "storage", "settings", u.cid, `Document storage: ${PROVIDER_LABEL[(before?.provider ?? "layerix") as Provider]} -> ${PROVIDER_LABEL[inp.provider]}${inp.provider === "m365" ? ` (site ${s.siteName || s.siteUrl})` : inp.provider === "webdav" ? ` (${new URL(s.url).host})` : inp.provider === "s3" ? ` (bucket ${s.bucket})` : ""}`);
-  return test;
+  await audit(u, "storage", "settings", u.cid, `Document storage: ${PROVIDER_LABEL[(before?.provider ?? "layerix") as Provider]} -> ${where(c.provider, c.settings)}${pendingId ? ` (proposed by ${c.bn}, approved)` : ""}`);
+}
+
+/** HR admin approves (after a fresh connection test) or rejects a switch proposed by someone else. */
+export async function decidePending(u: SessionUser, approve: boolean) {
+  if (!(await mayDecide(u))) throw new HttpError(403, "Only an HR admin who can see every document can approve a storage change");
+  if (!u.mfaOk) throw new HttpError(403, "Approving a storage change needs a sign-in with two-step login");
+  const p: A = await StorageConfig.findOne({ cid: u.cid, pending: true });
+  if (!p) throw new HttpError(404, "Nothing is waiting for approval");
+  if (String(p.by) === String(u._id)) throw new HttpError(403, "Someone else must approve your own proposal");
+  if (!approve) {
+    await StorageConfig.deleteOne({ _id: p._id });
+    await audit(u, "storage-reject", "settings", u.cid, `Rejected document storage proposed by ${p.bn}: ${where(p.provider, p.settings)}`);
+    return { ok: true };
+  }
+  await roundTrip(u.cid, build(p.provider, p.settings, p.secret ?? ""));
+  await activate(u, { provider: p.provider, settings: p.settings, secret: p.secret, by: p.by, bn: p.bn }, p._id);
+  return { ok: true };
 }
 
 // ---------------- drivers for saving and reading files ----------------
@@ -182,9 +223,10 @@ export async function storeOfFile(meta: A) {
 /** What the settings page shows. Secrets never leave the server. */
 export async function storageOverview(cid: unknown) {
   await db();
-  const [cfg, usage]: [A, A[]] = await Promise.all([
+  const [cfg, usage, pend]: [A, A[], A] = await Promise.all([
     StorageConfig.findOne({ cid, active: true }).lean(),
     StoredFile.aggregate([{ $match: { cid: new mongoose.Types.ObjectId(String(cid)) } }, { $group: { _id: { $cond: [{ $in: ["$store", ["gridfs", "layerix", null]] }, "layerix", "$store"] }, files: { $sum: 1 }, bytes: { $sum: "$size" } } }]),
+    StorageConfig.findOne({ cid, pending: true }).select("provider settings by bn at").lean(),
   ]);
   const { tenant, clientId, siteUrl, siteName, folder, url, user, endpoint, region, bucket: b, accessKey, pathStyle } = cfg?.settings ?? {};
   return {
@@ -193,5 +235,6 @@ export async function storageOverview(cid: unknown) {
     hasSecret: !!cfg?.secret, since: cfg?.at ?? null, by: cfg?.bn ?? null, checkedAt: cfg?.checkedAt ?? null,
     usage: Object.fromEntries(usage.map((x) => [x._id, { files: x.files, bytes: x.bytes }])),
     allowPrivate: allowPrivateStorage(),
+    pending: pend ? { provider: pend.provider, where: where(pend.provider, pend.settings ?? {}), by: String(pend.by), bn: pend.bn, at: pend.at } : null,
   };
 }

@@ -11,10 +11,12 @@ export default async function HrLayout({ children }: { children: React.ReactNode
         { href: "/hr", label: "Dashboard", icon: "dashboard" },
         { section: "People" },
         { href: "/hr/employees", label: "Employees", icon: "users" },
+        { href: "/hr/documents", label: "Employee documents", icon: "file" },
         { href: "/hr/directory", label: "Directory and org chart", icon: "company" },
         { href: "/hr/users", label: "Admin accounts", icon: "shield" },
         { section: "Payroll" },
         { href: "/hr/payroll", label: "Payroll", icon: "payroll" },
+        { href: "/hr/payroll-review", label: "Finance review", icon: "inbox" },
         { href: "/hr/reports", label: "Statutory reports", icon: "chart" },
         { href: "/hr/payments", label: "Payments", icon: "download" },
         { href: "/hr/payouts", label: "Payout calendar", icon: "calendar" },
@@ -40,9 +42,13 @@ export default async function HrLayout({ children }: { children: React.ReactNode
         { href: "/hr/directory", label: "Directory and org chart", icon: "company" },
         // finance and management: the pages check payment rights themselves (view only for management)
         { section: "Payments" },
+        { href: "/hr/payroll-review", label: "Payroll from HR", icon: "inbox" },
         { href: "/hr/payments", label: "Payments", icon: "download" },
         { href: "/hr/payouts", label: "Payout calendar", icon: "calendar" },
         { href: "/hr/bank-formats", label: "Bank file formats", icon: "file" },
+        { section: "Documents" },
+        { href: "/hr/documents", label: "Employee documents", icon: "file" },
+        { href: "/hr/file-storage", label: "Document storage", icon: "file" },
       ];
   return <Shell name={u.name} roleLabel={hr ? "HR Administrator" : "Management"} nav={nav} securityHref="/hr/security">{children}</Shell>;
 }

@@ -1,4 +1,4 @@
-// Stored files (receipts now; employee documents later). Each company picks its store on the Document storage page:
+// Stored files (receipts and employee documents). Each company picks its store on the Document storage page:
 // Layerix storage, or its own Microsoft 365 / NAS / S3 bucket (lib/storage.ts). Every file gets a StoredFile row saying
 // where it is, so a company can switch stores and older files keep opening. Keys look like {cid}/{yyyy}/{mm}/{uuid}.{ext}.
 // Files are served only through an authorised route (never a public or sharing link), and are never deleted once a
@@ -27,21 +27,31 @@ export function sniff(b: Uint8Array): { type: string; ext: string } | null {
 }
 
 export async function saveReceipt(cid: unknown, uid: unknown, file: File, purpose = "receipt") {
-  if (file.size > MAX_BYTES) throw new HttpError(413, "A receipt can be at most 5 MB");
+  const now = new Date(Date.now() + 5.5 * 3600e3).toISOString();
+  return saveFile(cid, uid, file, { purpose, folder: `${now.slice(0, 4)}/${now.slice(5, 7)}`, maxBytes: MAX_BYTES, what: "A receipt" });
+}
+
+export const DOC_MAX_BYTES = 10 * 1024 * 1024;
+/** Folder-safe piece of a path: letters, digits, - and _ only (an Emp ID or a category). */
+export const pathPart = (s: string) => s.replace(/[^\w-]+/g, "_").slice(0, 40) || "_";
+
+/** Any stored file. `folder` sits under the company's own folder, e.g. "employees/E001/pan" or "2026/12". */
+export async function saveFile(cid: unknown, uid: unknown, file: File, o: { purpose: string; folder: string; maxBytes: number; what: string }) {
+  const mb = Math.round(o.maxBytes / 1024 / 1024);
+  if (file.size > o.maxBytes) throw new HttpError(413, `${o.what} can be at most ${mb} MB`);
   const buf = new Uint8Array(await file.arrayBuffer());
-  if (buf.length > MAX_BYTES) throw new HttpError(413, "A receipt can be at most 5 MB");
+  if (buf.length > o.maxBytes) throw new HttpError(413, `${o.what} can be at most ${mb} MB`);
   const kind = sniff(buf);
   if (!kind) throw new HttpError(415, "Upload a photo (JPEG, PNG, WebP) or a PDF");
   await db();
-  const now = new Date(Date.now() + 5.5 * 3600e3).toISOString();
-  const key = `${cid}/${now.slice(0, 4)}/${now.slice(5, 7)}/${randomUUID()}.${kind.ext}`;
+  const key = `${cid}/${o.folder}/${randomUUID()}.${kind.ext}`;
   const id = new mongoose.Types.ObjectId();
-  const name = file.name.slice(0, 120) || `receipt.${kind.ext}`;
+  const name = file.name.replace(/[\u0000-\u001f]/g, "").slice(0, 120) || `${o.purpose}.${kind.ext}`;
   const store = await activeStore(cid);
   let ref: string;
   try { ref = await store.driver.put(key, buf, kind.type, { id, cid, uid, name }); }
   catch (e) { console.error(e); throw new HttpError(502, "Couldn't save the file to your company's document storage. Try again, or ask HR to check Document storage settings."); }
-  await StoredFile.create({ _id: id, cid, uid, purpose, key, name, type: kind.type, size: buf.length, store: store.provider, cfg: store.cfgId, ref });
+  await StoredFile.create({ _id: id, cid, uid, purpose: o.purpose, key, name, type: kind.type, size: buf.length, store: store.provider, cfg: store.cfgId, ref });
   return { id, name, type: kind.type, size: buf.length };
 }
 

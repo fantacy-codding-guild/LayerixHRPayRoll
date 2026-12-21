@@ -1,7 +1,7 @@
 import { db } from "@/lib/db";
 import { Payslip, User } from "@/lib/models";
 import { handler, HttpError } from "@/lib/api";
-import { requireHr } from "@/lib/auth";
+import { payAccess } from "@/lib/payscope";
 import { monthZ } from "@/lib/validate";
 import { daysInMonth, payrollFilter } from "@/lib/payroll";
 import { tableResponse } from "@/lib/table";
@@ -13,14 +13,15 @@ const HEAD = ["Employee ID", "Name", "Email", "Working Days", "Absent Days (LOP)
   "Net Pay", "PF (Employer)", "ESIC (Employer)", "Admin Charges", "CTC", "Salary Date", "Salary Credited", "PF Date", "PF Deposited", "Published"];
 
 export const GET = handler(async (req: Request) => {
-  const u = await requireHr();
+  await db();
+  const a = await payAccess();
+  const u = a.u;
   const url = new URL(req.url);
   const m = monthZ.safeParse(url.searchParams.get("m"));
   if (!m.success) throw new HttpError(400, "Invalid month");
   const format = url.searchParams.get("format") === "xlsx" ? "xlsx" : "csv";
-  await db();
 
-  const slips = await Payslip.find({ cid: u.cid, m: m.data }).populate("uid", "name eid email").lean();
+  const slips = await Payslip.find(a.slips({ m: m.data })).populate("uid", "name eid email").lean();
   const have = new Set(slips.map((s) => String(s.uid?._id)));
   const yn = (b?: boolean) => (b ? "Yes" : "No");
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -28,7 +29,7 @@ export const GET = handler(async (req: Request) => {
     s.uid?.eid, s.uid?.name, s.uid?.email, s.wd, s.lop || 0, s.cl || 0, s.ml || 0, s.pd, s.basic, s.hra, s.ta, s.sp, s.gross,
     s.pfE, s.esiE || 0, s.ptax || 0, s.adv || 0, s.net, s.pfR, s.esiR || 0, s.adm, s.ctc, s.payDate, yn(s.paid), s.pfDate, yn(s.pfDone), yn(s.pub),
   ]);
-  const others = await User.find(payrollFilter(u.cid, m.data)).select("name eid email");
+  const others = await User.find(a.emps(payrollFilter(u.cid, m.data))).select("name eid email");
   for (const e of others) {
     if (have.has(String(e._id))) continue;
     rows.push([e.eid, e.name, e.email, daysInMonth(m.data), 0, 0, 0, "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "", "No", "", "No", "No"]);

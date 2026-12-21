@@ -1,7 +1,10 @@
-import { Company, Payslip, Req, User } from "./models";
+import { mergeMonth } from "./periods";
+import { Challan, Company, Payslip, Req, User } from "./models";
 import { fyStartMonth } from "./dates";
 import { loanOutstanding } from "./payroll";
 import { annualTax } from "./tds";
+import { gratuityRates, serviceYears, statutoryBonus } from "./statrates";
+import { daysInMonth } from "./payroll";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type A = any;
@@ -10,6 +13,7 @@ export type Report = { name: string; headers: string[]; rows: (string | number)[
 export const REPORT_TYPES: Record<string, string> = {
   register: "Payroll register", pf: "PF contribution", ecr: "PF ECR file (text)", esic: "ESIC contribution",
   pt: "Professional tax", tds: "TDS on salary", loans: "Loans outstanding",
+  lwf: "Labour Welfare Fund", tds24q: "Form 24Q data (quarter)", bonus: "Statutory bonus (year to date)", gratuity: "Gratuity provision",
 };
 
 const dmy = (d?: string) => (d ? `${d.slice(8, 10)}/${d.slice(5, 7)}/${d.slice(0, 4)}` : "");
@@ -25,7 +29,7 @@ export async function buildReport(type: string, m: string, cid: unknown): Promis
     return { name: `Loans_${m}`, headers: ["Emp ID", "Name", "Kind", "Amount", "EMI", "Months", "First EMI month", "Outstanding"], rows, warnings: [] };
   }
 
-  const slips: A[] = await Payslip.find({ cid, m }).lean();
+  const slips: A[] = mergeMonth(await Payslip.find({ cid, m }).lean()); // weekly / twice-monthly pay: one row a month
   const emps = new Map((await User.find({ _id: { $in: slips.map((s) => s.uid) } })).map((e: A) => [String(e._id), e]));
   const warnings: string[] = [];
   const list = slips.map((s) => ({ s, e: emps.get(String(s.uid)) as A })).filter((x) => x.e)
@@ -50,6 +54,14 @@ export async function buildReport(type: string, m: string, cid: unknown): Promis
       rows.push([e.uan, String(e.name).toUpperCase(), s.gross, epfW, epsW, epsW, s.pfE, eps, s.pfR - eps, n(s.lop), 0]);
     }
     const headers = ["UAN", "Member name", "Gross wages", "EPF wages", "EPS wages", "EDLI wages", "EPF contribution (EE)", "EPS contribution (ER)", "EPF-EPS difference (ER)", "NCP days", "Refund of advances"];
+    if (type === "pf") {
+      // the contribution sheet also shows the employer's admin and EDLI charges (never in the ECR file itself)
+      const charges = list.filter(({ s, e }) => s.pfE > 0 && e.uan);
+      charges.forEach(({ s }, i) => rows[i].push(n(s.adm), n(s.edli)));
+      const sum = (k: string) => charges.reduce((a, { s }) => a + n(s[k]), 0);
+      rows.push(["", "TOTAL", "", "", "", "", sum("pfE"), "", "", "", "", sum("adm"), sum("edli")]);
+      return { name: `PF_${m}`, headers: [...headers, "Admin charges (ER)", "EDLI (ER)"], rows, warnings };
+    }
     // EPFO ECR text format: one member per line, fields separated by #~#. Validate it on the EPFO portal before filing.
     return { name: `ECR_${m}`, headers, rows, warnings, text: rows.map((r) => r.join("#~#")).join("\n") };
   }
@@ -65,10 +77,79 @@ export async function buildReport(type: string, m: string, cid: unknown): Promis
   }
 
   if (type === "pt") {
-    const rows = list.filter(({ s }) => n(s.ptax) > 0).map(({ s, e }) => [e.eid ?? "", e.name, s.gross, s.ptax]);
-    const total = rows.reduce((a, r) => a + Number(r[3]), 0);
-    if (rows.length) rows.push(["", "TOTAL", "", total]);
-    return { name: `Professional_tax_${m}`, headers: ["Emp ID", "Name", "Gross", "Professional tax"], rows, warnings };
+    // PT is paid to each state separately: group by the state the slip was worked out for
+    for (const { s, e } of list) if (s.ptWarn && !s.ptManual) warnings.push(`${e.name} (${e.eid}): ${s.ptWarn}`);
+    const by = new Map<string, A[]>();
+    for (const x of list.filter(({ s }) => n(s.ptax) > 0)) { const k = x.s.ptState || "Not recorded"; (by.get(k) ?? by.set(k, []).get(k)!).push(x); }
+    const rows: (string | number)[][] = [];
+    let total = 0;
+    for (const [st, xs] of [...by.entries()].sort(([a], [b]) => a.localeCompare(b))) {
+      for (const { s, e } of xs) rows.push([st, e.eid ?? "", e.name, s.gross, n(s.ptax), s.ptManual ? "Entered by hand" : "Automatic"]);
+      const sub = xs.reduce((a, { s }) => a + n(s.ptax), 0);
+      total += sub;
+      rows.push([st, "", `Total ${st}`, "", sub, ""]);
+    }
+    if (rows.length) rows.push(["", "", "TOTAL", "", total, ""]);
+    return { name: `Professional_tax_${m}`, headers: ["State", "Emp ID", "Name", "Gross", "Professional tax", "How"], rows, warnings: [...new Set(warnings)] };
+  }
+
+  if (type === "lwf") {
+    const rows: (string | number)[][] = list.filter(({ s }) => n(s.lwfE) + n(s.lwfR) > 0).map(({ s, e }) => [s.lwfState ?? "", e.eid ?? "", e.name, s.gross, n(s.lwfE), n(s.lwfR), n(s.lwfE) + n(s.lwfR)]);
+    if (rows.length) rows.push(["", "", "TOTAL", "", rows.reduce((a, r) => a + Number(r[4]), 0), rows.reduce((a, r) => a + Number(r[5]), 0), rows.reduce((a, r) => a + Number(r[6]), 0)]);
+    return { name: `LWF_${m}`, headers: ["State", "Emp ID", "Name", "Gross", "Employee share", "Employer share", "Total to deposit"], rows, warnings: rows.length ? ["LWF rates are not from a client guide: confirm with your CA before depositing."] : [] };
+  }
+
+  if (type === "tds24q") {
+    // the quarter m falls in: one row per employee per month, with the challan that month's TDS went in
+    const mo = Number(m.slice(5, 7)), y = Number(m.slice(0, 4));
+    const q0 = mo >= 4 ? Math.floor((mo - 4) / 3) * 3 + 4 : 1;
+    const months = [0, 1, 2].map((i) => `${y}-${String(q0 + i).padStart(2, "0")}`);
+    const qs: A[] = await Payslip.find({ cid, m: { $in: months }, tds: { $gt: 0 } }).lean();
+    const people = new Map((await User.find({ _id: { $in: qs.map((x) => x.uid) } }).select("name eid pan").lean()).map((e: A) => [String(e._id), e]));
+    const ch: A[] = await Challan.find({ cid, m: { $in: months } }).lean();
+    const rows: (string | number)[][] = [];
+    for (const mm of months) {
+      const slipsM = qs.filter((x) => x.m === mm);
+      if (!slipsM.length) continue;
+      const due = slipsM.reduce((a, x) => a + n(x.tds), 0), paid = ch.filter((c) => c.m === mm).reduce((a, c) => a + n(c.amt), 0);
+      const c = ch.find((x) => x.m === mm);
+      if (!c) warnings.push(`${mm}: no challan recorded for TDS of Rs ${due}`);
+      else if (paid !== due) warnings.push(`${mm}: challans total Rs ${paid} but TDS deducted is Rs ${due}`);
+      for (const x of slipsM) {
+        const e: A = people.get(String(x.uid)) ?? {};
+        if (!e.pan) warnings.push(`${e.name ?? "?"} (${e.eid ?? "-"}) has no PAN`);
+        rows.push([e.pan ?? "PANNOTAVBL", e.name ?? "", mm, x.gross, n(x.tds), dmy(x.payDate), c?.bsr ?? "", c?.no ?? "", dmy(c?.date)]);
+      }
+    }
+    return { name: `Form24Q_${months[0]}_to_${months[2]}`, headers: ["PAN", "Name", "Month", "Amount paid", "TDS deducted", "Date of payment", "BSR code", "Challan serial no", "Date of deposit"], rows, warnings: [...new Set(warnings)] };
+  }
+
+  if (type === "bonus") {
+    const fy: A[] = await Payslip.find({ cid, m: { $gte: fyStartMonth(m), $lte: m } }).select("uid m basic pd").lean();
+    const by = new Map<string, A[]>();
+    for (const x of fy) (by.get(String(x.uid)) ?? by.set(String(x.uid), []).get(String(x.uid))!).push(x);
+    const people = new Map((await User.find({ _id: { $in: [...by.keys()] } }).select("name eid").lean()).map((e: A) => [String(e._id), e]));
+    const rows: (string | number)[][] = [];
+    for (const [uid, xs] of by) {
+      const e: A = people.get(uid) ?? {};
+      const b = statutoryBonus(xs.sort((a, b) => a.m.localeCompare(b.m)).map((x) => ({ m: x.m, wage: n(x.basic), days: Math.ceil(n(x.pd)) })), co?.bonusPct ?? 8.33, co?.minWage ?? 0);
+      if (b.amt > 0) rows.push([e.eid ?? "", e.name ?? "", xs.length, b.amt, b.why]);
+    }
+    rows.sort((a, b) => String(a[0]).localeCompare(String(b[0]), undefined, { numeric: true }));
+    if (rows.length) rows.push(["", "TOTAL", "", rows.reduce((a, r) => a + Number(r[3]), 0), ""]);
+    return { name: `Bonus_${fyStartMonth(m)}_to_${m}`, headers: ["Emp ID", "Name", "Months", "Bonus", "How"], rows, warnings: ["Payment of Bonus Act: payable within 8 months of the year end. Confirm the % and the minimum wage with your CA."] };
+  }
+
+  if (type === "gratuity") {
+    const end = `${m}-${String(daysInMonth(m)).padStart(2, "0")}`, r = gratuityRates(m);
+    const emps: A[] = await User.find({ cid, role: "emp", del: { $ne: true }, exited: { $ne: true }, basic: { $gt: 0 } }).select("name eid doj basic").lean();
+    const rows: (string | number)[][] = emps.filter((e) => e.doj && e.doj <= end).map((e) => {
+      const sv = serviceYears(e.doj, end);
+      const liability = Math.min(r.cap, Math.round((e.basic * r.days * sv.counted) / r.divisor));
+      return [e.eid ?? "", e.name, e.doj, `${sv.years}y ${sv.months}m`, e.basic, liability, Math.round((e.basic * r.provisionPct) / 100), sv.years >= r.minYears ? "Yes" : "Not yet"];
+    });
+    if (rows.length) rows.push(["", "TOTAL", "", "", "", rows.reduce((a, x) => a + Number(x[5]), 0), rows.reduce((a, x) => a + Number(x[6]), 0), ""]);
+    return { name: `Gratuity_provision_${m}`, headers: ["Emp ID", "Name", "Joined", "Service", "Basic", "Liability to date", "Monthly provision (4.81%)", "Eligible (5 years)"], rows, warnings: ["For accounts: an actuarial valuation (AS 15 / Ind AS 19) may be required instead of this simple estimate."] };
   }
 
   if (type === "tds") {

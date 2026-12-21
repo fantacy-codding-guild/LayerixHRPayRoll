@@ -26,8 +26,8 @@
 | 2 | Approval rules, handing off approvals while away, auto-escalation | DONE | Yes, 21 Dec 2026: `npm run e2e:approvals` 35/35. `CRON_SECRET` and schedule not yet set. |
 | 3 | Expense claims, receipts, line-by-line approval, team spend | DONE | Yes, 21 Dec 2026: `npm run e2e:expenses` 46/46. |
 | **4** | **Payables ledger, payout calendar, reminders, bank files, settlement, pay groups** | **DONE (built and tested); 4c/4d still to confirm with your bank's real files** | Verified 21 Dec 2026: `npm run e2e:payouts` 52/52 (calendar, pay groups, cut-off, reminders, bank format mapping, 5-minute bank-file link, result-file upload, settled-till, two-person release above a limit), `e2e:payables` 63/63, phase0 52/52, org 45/45, approvals 35/35, expenses 47/47, storage 26/26; unit tests 66/66. Open: upload your bank's real blank bulk file and result file under Bank file formats, and run one test batch through the bank's test upload. Set `CRON_SECRET` and call `/api/cron/payouts` hourly. |
-| 5 | Payroll depth and statutory (PT, LWF, F&F, revisions, **weekly / 15-day pay periods**) | NOT STARTED | |
-| 6 | Monthly workflow from branch HR to Finance | NOT STARTED | |
+| 5 | Payroll depth and statutory (PT, LWF, F&F, revisions, **weekly / 15-day pay periods**), employee documents | DONE: F18 pre-payroll check, F19 state PT, LWF, EPFO admin / EDLI, ESIC half-year rule, F20 revisions and arrears, F21 full and final settlement, F23 bonus / gratuity / overtime, F24 TDS challans and 24Q data, F25 weekly and twice-monthly pay periods, F30 employee documents. Not built: leave accrual, perquisites, 12BB proof linking. | Verified 22 Dec 2026: `e2e:phase5` 63/63, `e2e:pt` 22/22, unit tests 90/90. Open: run `npm run migrate:periods -- --apply` once on the live database before anyone is paid weekly or twice a month; CA to confirm LWF rates (not from your guide). |
+| 6 | Monthly workflow from branch HR to Finance | DONE: F26 branch-scoped payroll, Submit to Finance (pre-payroll check first, payslips frozen), Finance confirm (publishes, salaries enter the ledger) / return with reason / reopen before payment, email with totals and a link, branch HR told on confirm / return / paid. Switch: Settings > Finance confirms payroll. | Verified 22 Dec 2026: `e2e:phase6` 50/50; regression phase0 52/52, org 45/45, approvals 35/35, expenses 47/47, payables 64/64, payouts 63/63, storage 26/26, pt 22/22, phase5 63/63. |
 | 7 | Multi-company SaaS (signup, billing, per-company keys) | NOT STARTED | |
 | 8 | Mobile app, biometric devices, scale | NOT STARTED | |
 | 9 | Launch hardening and beta | NOT STARTED | |
@@ -103,15 +103,16 @@
 | F15 | Release step by a second person, a second approval above a set amount | 4 | 4d DONE |
 | F16 | Settled-till view with four buckets (paid, pending, upcoming, in approval), failed lines and a per-batch reconciliation | 4 | 4e DONE |
 | F17 | "Already settled till DD-MMM" marker, filterable by pay group | 4 | 4e DONE |
-| F18 | Pre-payroll error guard (blockers and warnings) | 5 | |
-| F19 | State professional tax as data tables, Labour Welfare Fund | 5 | |
+| F18 | Pre-payroll error guard (blockers and warnings) | 5 | BUILT |
+| F19 | State professional tax as data tables, Labour Welfare Fund | 5 | PT BUILT (slabs from your FY 2026-27 guide, CA to confirm); LWF next |
 | F20 | Salary revision history, arrears | 5 | |
 | F21 | Full and final settlement and PDF | 5 | |
 | F22 | EPFO admin and EDLI as separate rates, ESIC half-yearly rule | 5 | |
 | F23 | Bonus, gratuity provision, overtime, leave accrual, perquisites | 5 | |
 | F24 | TDS challan ledger, Form 24Q data pack, Form 12BB proofs | 5 | |
 | F25 | **Pay periods in payroll (weekly and 15-day payslips)** | **5** | item 12 |
-| F26 | Branch HR submits to Finance, Finance confirms, branch HR is notified | 6 | |
+| F30 | Employee documents: checklist, employee uploads verified by HR, Finance view (not confidential), filed as employees/<Emp ID>/<kind>/ in your SharePoint, NAS or bucket; Finance can set up document storage | 5 | BUILT |
+| F26 | Branch HR submits to Finance, Finance confirms, branch HR is notified | 6 | BUILT |
 | F27 | Open signup, per-company keys, billing, GST invoices, super-admin | 7 | |
 | F28 | Bearer-token auth, push tokens, GPS check-in with consent, biometric webhook, Redis, health route | 8 | |
 | F29 | Tests, CI, monitoring, penetration test, restore drill, beta | 9 | |

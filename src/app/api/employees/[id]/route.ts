@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { User, SAFE } from "@/lib/models";
+import { SalaryRev, User, SAFE } from "@/lib/models";
 import { handler, body, ok, HttpError } from "@/lib/api";
 import { empZ } from "@/lib/validate";
 import { dropSession, requireHrAdmin } from "@/lib/auth";
@@ -17,7 +17,7 @@ async function find(id: string, cid: unknown) {
   return e;
 }
 
-const PAY = ["basic", "hra", "ta", "sp", "extras", "acc", "pan", "bank", "ifsc", "tax", "fnf"];
+const PAY = ["basic", "hra", "ta", "sp", "payFreq", "extras", "acc", "pan", "bank", "ifsc", "tax", "fnf"];
 
 export const GET = handler(async (_: Request, { params }: Ctx) => {
   const { u, actor } = await requirePerm("employee.view");
@@ -29,7 +29,7 @@ export const GET = handler(async (_: Request, { params }: Ctx) => {
   return ok(out);
 });
 
-const TRACK = ["name", "email", "eid", "desig", "dept", "branch", "basic", "hra", "ta", "sp", "pf", "esic", "mgr", "mscope", "fin", "seeSal", "bank", "acc", "ifsc", "pan", "uan"] as const;
+const TRACK = ["name", "email", "eid", "desig", "dept", "branch", "basic", "hra", "ta", "sp", "pf", "esic", "payFreq", "mgr", "mscope", "fin", "seeSal", "bank", "acc", "ifsc", "pan", "uan"] as const;
 
 export const PUT = handler(async (req: Request, { params }: Ctx) => {
   const { u, actor } = await requirePerm("employee.edit");
@@ -63,6 +63,9 @@ export const PUT = handler(async (req: Request, { params }: Ctx) => {
   e.branchId = ids.branchId || undefined;
   e.deptId = ids.deptId || undefined;
   await e.save();
+  // a pay change made here is kept in the salary history too (no arrears: use Salary revisions for a backdated change)
+  if (["basic", "hra", "ta", "sp"].some((k) => norm(before[k]) !== norm((e as unknown as Record<string, unknown>)[k])))
+    await SalaryRev.create({ cid: u.cid, uid: e._id, eff: new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 7), old: { basic: before.basic, hra: before.hra, ta: before.ta, sp: before.sp }, now: { basic: e.basic, hra: e.hra, ta: e.ta, sp: e.sp }, why: "Changed on the employee page", by: u._id, bn: u.name });
   dropSession(String(e._id));
   await audit(u, "update", "employee", e._id, `${e.name}: ${changes.join("; ") || "no field changes"}`);
   return ok();

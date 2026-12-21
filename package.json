@@ -9,13 +9,17 @@
     "lint": "eslint",
     "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test tests/",
     "migrate:org": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/migrate-org.mjs",
+    "migrate:periods": "node --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/migrate-periods.mjs",
     "e2e:org": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/e2e-org.mjs",
     "e2e:approvals": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/e2e-approvals.mjs",
     "e2e:expenses": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/e2e-expenses.mjs",
     "e2e:phase0": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/e2e-phase0.mjs",
     "e2e:storage": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/e2e-storage.mjs",
     "e2e:payables": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/e2e-payables.mjs",
-    "e2e:payouts": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/e2e-payouts.mjs"
+    "e2e:payouts": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/e2e-payouts.mjs",
+    "e2e:pt": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/e2e-pt.mjs",
+    "e2e:phase5": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/e2e-phase5.mjs",
+    "e2e:phase6": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/e2e-phase6.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

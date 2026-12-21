@@ -15,6 +15,11 @@ const companySchema = new Schema(
     pfDay: { type: Number, default: 15 },    // PF due on this day of NEXT month
     pfCeiling: { type: Boolean, default: true }, // PF on max Rs 15,000 wage
     adminPct: { type: Number, default: 1 },      // admin charges = this % of basic salary
+    epfo: { type: Boolean, default: false },     // EPFO charges: admin 0.50% + EDLI 0.50% of PF wages (instead of adminPct)
+    finFlow: { type: Boolean, default: false },  // Phase 6: payroll is published only when Finance confirms a submission
+    lwfAuto: { type: Boolean, default: false },  // Labour Welfare Fund from the branch state (rates to confirm with the CA)
+    bonusPct: { type: Number, default: 8.33 },   // statutory bonus % (8.33 to 20)
+    minWage: { type: Number, default: 0 },       // monthly minimum wage used for bonus when above Rs 7,000
     bandLow: { type: Number, default: 25000 },   // monthly gross below this = Low band
     bandHigh: { type: Number, default: 60000 },  // monthly gross at/above this = High band
     branches: [String],
@@ -73,6 +78,8 @@ const userSchema = new Schema(
     fails: { type: Number, default: 0 }, lockTo: Number,
     // employee details
     eid: String, desig: String, dept: String, doj: String, phone: String, loc: String, dob: String,
+    gender: String,               // m | f | o: some states' professional tax differs for women (Maharashtra)
+    payFreq: String,              // monthly (default) | semi (1st-15th, 16th-end) | weekly
     pan: secret, aadhaar4: String, uan: String, pfNo: String, esicNo: String,
     bank: String, acc: secret, ifsc: String,
     basic: Number, hra: Number, ta: Number, sp: Number,
@@ -114,7 +121,14 @@ const slipSchema = new Schema(
     pfE: Number, esiE: Number, ptax: Number, adv: Number, net: Number,
     pfR: Number, esiR: Number, adm: Number, ctc: Number,
     emi: Number, tds: Number, exE: Number, exD: Number,
-    ptManual: Boolean, finSub: Boolean, finAt: Date, finBy: String, // finSub = submitted to finance for payout
+    edli: Number, lwfE: Number, lwfR: Number, lwfState: String, lwfManual: Boolean, otHrs: Number, otAmt: Number, // Phase 5
+    arr: [new Schema({ rev: Schema.Types.ObjectId, from: String, to: String, a: Number }, { _id: false })], // salary-revision arrears paid on this slip
+    fnf: Schema.Types.ObjectId, // the full and final settlement this slip carries
+    finSt: String, finRef: Schema.Types.ObjectId, // Phase 6: submitted | confirmed (by Finance); the PaySub it belongs to (finSub below is an older, unused flag)
+    ps: String, pe: String, pn: Number, pof: Number, pfW: Number, // pay period start / end, number n of `pof` in the month; PF wages used
+    adj: [new Schema({ n: String, t: String, a: Number, src: String }, { _id: false })], // arrears and F&F lines (kept through a sync)
+    ptManual: Boolean, ptState: String, ptNote: String, ptWarn: String, // PT typed in by HR (not recalculated) / state it was worked out for / how / what to check
+    finSub: Boolean, finAt: Date, finBy: String, // finSub = submitted to finance for payout
     ex: [new Schema({ n: String, t: String, a: Number }, { _id: false })], // custom components on this payslip
     payDate: String, paid: { type: Boolean, default: false },
     pfDate: String, pfDone: { type: Boolean, default: false },
@@ -122,7 +136,9 @@ const slipSchema = new Schema(
   },
   { versionKey: "__v", optimisticConcurrency: true }
 );
-slipSchema.index({ uid: 1, m: 1 }, { unique: true });
+// one payslip per person per pay period. Older payslips have no ps (one per month). Weekly / twice-monthly pay needs the
+// old { uid, m } unique index dropped first: npm run migrate:periods (see scripts/migrate-periods.mjs).
+slipSchema.index({ uid: 1, m: 1, ps: 1 }, { unique: true });
 slipSchema.index({ cid: 1, m: 1 });
 
 // r = step kind (legacy "mgr" / "hr", or a Phase 2 policy step such as "team_lead"). Phase 2 adds:
@@ -334,7 +350,9 @@ expCatSchema.index({ cid: 1, name: 1 }, { unique: true });
 // A change of store makes a NEW row and deactivates the old one, which is kept: files saved there still open.
 const storageCfgSchema = new Schema(
   { cid: { type: Schema.Types.ObjectId, required: true }, provider: { type: String, required: true }, settings: Schema.Types.Mixed, secret: secret,
-    active: { type: Boolean, default: true }, ok: Boolean, checkedAt: Date, by: Schema.Types.ObjectId, bn: String, at: { type: Date, default: Date.now } },
+    active: { type: Boolean, default: true }, ok: Boolean, checkedAt: Date, by: Schema.Types.ObjectId, bn: String, at: { type: Date, default: Date.now },
+    // proposed by someone who can't see every document (Finance): waits for an HR admin before any file goes there
+    pending: Boolean, okBy: Schema.Types.ObjectId, okBn: String, okAt: Date },
   { versionKey: false, toJSON: { getters: true }, toObject: { getters: true } }
 );
 storageCfgSchema.index({ cid: 1, active: 1 });
@@ -349,6 +367,86 @@ const storedFileSchema = new Schema(
 );
 storedFileSchema.index({ cid: 1, purpose: 1 });
 export const StoredFile = models.StoredFile || model("StoredFile", storedFileSchema);
+
+// Employee documents (PAN, offer letter, certificates...). The file itself is a StoredFile in the company's chosen store,
+// filed as employees/<Emp ID>/<category>/. Never hard-deleted: removing marks it deleted with who and why (records law).
+const empDocSchema = new Schema(
+  {
+    cid: { type: Schema.Types.ObjectId, required: true }, uid: { type: Schema.Types.ObjectId, required: true },
+    cat: { type: String, required: true }, title: String, note: String, expires: String, // YYYY-MM-DD, for passports, visas, contracts
+    file: { id: Schema.Types.ObjectId, name: String, type: { type: String }, size: Number }, // "type" spelled out: a bare type: String would make the whole field a string
+    st: { type: String, default: "verified" }, // submitted (by the employee) | verified | rejected
+    empSees: { type: Boolean, default: true }, byEmp: Boolean, by: Schema.Types.ObjectId, bn: String,
+    vby: Schema.Types.ObjectId, vbn: String, vat: Date, why: String, // verified / rejected by, and the reason given
+    del: Boolean, delBy: Schema.Types.ObjectId, delBn: String, delWhy: String, delAt: Date,
+  },
+  { timestamps: true }
+);
+empDocSchema.index({ cid: 1, uid: 1, del: 1 });
+empDocSchema.index({ cid: 1, st: 1 });
+export const EmpDoc = models.EmpDoc || model("EmpDoc", empDocSchema);
+
+// Salary revisions (Phase 5, F20). The employee's structure changes from `eff` (YYYY-MM); months already paid at the old
+// rate get arrears = new - old for the days actually paid, carried on the next payslip that is generated or synced.
+const salaryRevSchema = new Schema(
+  {
+    cid: { type: Schema.Types.ObjectId, required: true }, uid: { type: Schema.Types.ObjectId, required: true },
+    eff: { type: String, required: true }, // first month at the new rate
+    old: { basic: Number, hra: Number, ta: Number, sp: Number }, now: { basic: Number, hra: Number, ta: Number, sp: Number },
+    why: String, by: Schema.Types.ObjectId, bn: String,
+    arr: [new Schema({ m: String, a: Number }, { _id: false })], arrTotal: { type: Number, default: 0 }, paidIn: String, // month the arrears were paid in
+  },
+  { timestamps: true }
+);
+salaryRevSchema.index({ cid: 1, uid: 1, eff: -1 });
+export const SalaryRev = models.SalaryRev || model("SalaryRev", salaryRevSchema);
+
+// Full and final settlement (Phase 5, F21): worked out on leaving, checked by a second person, then carried by the
+// final month's payslip (so it is paid through the normal salary run and ledger).
+const fnfSchema = new Schema(
+  {
+    cid: { type: Schema.Types.ObjectId, required: true }, uid: { type: Schema.Types.ObjectId, required: true }, lwd: String, m: String, // m = month of the final payslip
+    lines: [new Schema({ k: String, n: String, t: String, a: Number, why: String, auto: Boolean }, { _id: false })],
+    earn: Number, ded: Number, net: Number,
+    st: { type: String, default: "draft" }, // draft | approved | paid
+    by: Schema.Types.ObjectId, bn: String, okBy: Schema.Types.ObjectId, okBn: String, okAt: Date, note: String,
+  },
+  { timestamps: true }
+);
+fnfSchema.index({ cid: 1, uid: 1 }, { unique: true });
+export const FnF = models.FnF || model("FnF", fnfSchema);
+
+// TDS challans (Phase 5, F24): what was deposited for which month, so Form 24Q can be filled.
+const challanSchema = new Schema(
+  {
+    cid: { type: Schema.Types.ObjectId, required: true }, m: { type: String, required: true }, // salary month the TDS is for
+    amt: Number, bsr: String, no: String, date: String, // BSR code, challan serial number, deposit date (YYYY-MM-DD)
+    by: Schema.Types.ObjectId, bn: String,
+  },
+  { timestamps: true }
+);
+challanSchema.index({ cid: 1, m: 1 });
+export const Challan = models.Challan || model("Challan", challanSchema);
+
+// Phase 6: one month's payroll for one branch, sent by (branch) HR to Finance. Finance confirms (the payslips are then
+// published and go to the payables ledger) or returns it with a reason. Settled once every salary in it is paid.
+const paySubSchema = new Schema(
+  {
+    cid: { type: Schema.Types.ObjectId, required: true, index: true },
+    m: { type: String, required: true },
+    branchId: Schema.Types.ObjectId, unit: String, // unit: the branch name as shown, "No branch" or "All branches"
+    st: { type: String, default: "submitted" }, // submitted | withdrawn | returned | confirmed | settled
+    slips: [Schema.Types.ObjectId], uids: [Schema.Types.ObjectId], n: Number,
+    totals: { gross: Number, ded: Number, net: Number, er: Number, ctc: Number },
+    warn: Number, note: String,
+    by: Schema.Types.ObjectId, bn: String, at: Date,
+    dby: Schema.Types.ObjectId, dbn: String, dat: Date, why: String, // Finance's decision
+    setAt: Date,
+  },
+  { timestamps: true }
+);
+paySubSchema.index({ cid: 1, m: 1, st: 1 });
+export const PaySub = models.PaySub || model("PaySub", paySubSchema);
 export const Payable = models.Payable || model("Payable", payableSchema);
 
 const receiptSchema = new Schema({ id: Schema.Types.ObjectId, name: String, type: String, size: Number }, { _id: false });

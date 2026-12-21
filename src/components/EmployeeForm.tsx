@@ -8,9 +8,9 @@ import { useApi, useSubmit, type Any } from "./hooks";
 import { fmtDate, inr } from "@/lib/fmt";
 
 const blank = {
-  name: "", email: "", eid: "", desig: "", dept: "", branch: "", loc: "", dob: "", doj: "", phone: "",
+  name: "", email: "", eid: "", desig: "", dept: "", branch: "", loc: "", dob: "", gender: "", doj: "", phone: "",
   pan: "", aadhaar4: "", uan: "", pfNo: "", esicNo: "", bank: "", acc: "", ifsc: "",
-  basic: "", hra: "", ta: "", sp: "", pf: true, esic: false, photo: "",
+  basic: "", hra: "", ta: "", sp: "", pf: true, esic: false, payFreq: "", photo: "",
   mgr: "", mscope: "", fin: false, seeSal: false,
 };
 type F = typeof blank;
@@ -109,6 +109,7 @@ export default function EmployeeForm({ id }: { id?: string }) {
             {t("loc", "Work location")}
             {t("doj", "Date of joining *", { type: "date", required: true })}
             {t("dob", "Date of birth", { type: "date" })}
+            <Sel label="Gender" value={f.gender} onChange={(v) => setF({ ...f, gender: v })} empty="Not given" options={[{ v: "f", l: "Female" }, { v: "m", l: "Male" }, { v: "o", l: "Other" }]} />
             {t("phone", "Mobile", { maxLength: 10 })}
           </div>
           <div className="mt-5 flex items-center gap-4 border-t border-slate-100 pt-5">
@@ -173,6 +174,8 @@ export default function EmployeeForm({ id }: { id?: string }) {
               <Check label="PF applicable" checked={f.pf} onChange={(e) => setF({ ...f, pf: e.target.checked })} />
               <Check label="ESIC applicable (gross up to Rs 21,000)" checked={f.esic} onChange={(e) => setF({ ...f, esic: e.target.checked })} />
             </div>
+            <div className="w-64"><Sel label="Paid" value={f.payFreq} onChange={(v) => setF({ ...f, payFreq: v })} empty="Monthly"
+              options={[{ v: "semi", l: "Twice a month (1st-15th, 16th-end)" }, { v: "weekly", l: "Weekly (Monday to Sunday)" }]} /></div>
             <p className="text-sm text-slate-600">Fixed monthly gross <b className="text-slate-900">{inr(gross)}</b> <span className="text-slate-400">| Annual {inr(gross * 12)}</span></p>
           </div>
         </Card>

@@ -399,6 +399,8 @@ async function applyOutcomes(u: SessionUser, b: A, outcomes: Outcome[], meta: { 
     const e: A = people.get(String(r.uid));
     return e ? [{ to: e.email, subject: "Your payment has been made", html: layout("Payment made", `Hello ${e.name}, Rs ${r.amount} for ${r.label} was paid on ${paidOn(r)}.`, [["Reference", utr(r) ?? ""]]) }] : [];
   }));
+  const salaries = paidRows.filter((r) => r.source === "salary").map((r) => r.sourceId);
+  if (salaries.length) { const { settleSubs } = await import("./finflow"); await settleSubs(u.cid, salaries); } // Phase 6: tell branch HR once all paid
   const failed = outcomes.length - paidRows.length;
   await audit(u, "paid", "payment", b._id, `Batch #${b.no} ${meta.how}: ${paidRows.length} paid, ${failed} failed${done ? ", batch settled" : ", lines still open"}. ${meta.note}`);
   return { paid: paidRows.length, failed, done };

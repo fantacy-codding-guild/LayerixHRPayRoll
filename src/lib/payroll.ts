@@ -1,15 +1,27 @@
-import { addMonths, dayOfWeek, monthDays, monthsBetween } from "./dates";
+import { addMonths, dayOfWeek, monthDays, monthsBetween } from "./dates.ts";
+import { esiRates, overtimePay, pfRates } from "./statrates.ts";
 
 export type Struct = { basic?: number; hra?: number; ta?: number; sp?: number; pf?: boolean; esic?: boolean };
 export type Ex = { n: string; t: "e" | "d"; a: number };
-export type CalcIn = { wd: number; lop: number; adv?: number; ptax?: number; emi?: number; tds?: number; ceiling: boolean; adminPct?: number; ex?: Ex[] };
+export type CalcIn = {
+  wd: number; lop: number; adv?: number; ptax?: number; emi?: number; tds?: number; ceiling: boolean; adminPct?: number; ex?: Ex[];
+  m?: string;          // month, for the rate tables (defaults to the current rules)
+  epfo?: boolean;      // EPFO charges: admin 0.50% + EDLI 0.50% of PF wages (else the company's admin % of basic, as before)
+  lwfE?: number; lwfR?: number; // Labour Welfare Fund, employee / employer
+  esiCont?: boolean;   // covered by ESIC at the start of this contribution period: stays covered to its end
+  otHrs?: number;      // overtime hours, paid at twice the ordinary rate
+  pfUsed?: number;     // pay periods: PF wages already counted earlier this month (the Rs 15,000 ceiling is per month)
+  esiMonthGross?: number; // pay periods: the month's gross, for the ESIC eligibility limit
+};
 
 /**
  * Indian payroll maths (whole rupees).
  * - Payable days = working days - LOP (casual/medical leave are paid)
  * - PF: employee 12% of PF wage (basic, capped at Rs 15,000 if company.pfCeiling); employer 12% (EPF 3.67% + EPS 8.33%)
- * - Admin charges = adminPct % (default 1%) of earned basic
- * - ESIC (only if flagged and gross <= Rs 21,000): employee 0.75%, employer 3.25%, rounded up
+ * - Admin charges = adminPct % (default 1%) of earned basic; or, with EPFO charges on, admin 0.50% + EDLI 0.50% of PF wages
+ * - ESIC (only if flagged and gross <= Rs 21,000, or covered at the start of the contribution period): employee 0.75%,
+ *   employer 3.25%, rounded up. Rates come from lib/statrates.ts by month.
+ * - LWF employee share is deducted, employer share is in CTC; overtime is 2x the ordinary rate (gross / 26 / 8)
  * - Custom components (bonus, arrears, other deductions) are added to gross / deducted as entered (not pro-rated)
  */
 export function compute(s: Struct, o: CalcIn) {
@@ -20,18 +32,23 @@ export function compute(s: Struct, o: CalcIn) {
   const ex = o.ex ?? [];
   const exE = ex.filter((x) => x.t === "e").reduce((a, x) => a + (x.a || 0), 0);
   const exD = ex.filter((x) => x.t === "d").reduce((a, x) => a + (x.a || 0), 0);
-  const gross = basic + hra + ta + sp + exE;
-  const pfWage = s.pf === false ? 0 : o.ceiling ? Math.min(basic, 15000) : basic;
-  const pfE = Math.round(pfWage * 0.12);
+  const m = o.m ?? new Date().toISOString().slice(0, 7);
+  const pr = pfRates(m), er = esiRates(m);
+  // overtime: on the full monthly rate, not pro-rated
+  const otAmt = o.otHrs ? overtimePay((s.basic || 0) + (s.hra || 0) + (s.ta || 0) + (s.sp || 0), o.otHrs) : 0;
+  const gross = basic + hra + ta + sp + exE + otAmt;
+  const pfWage = s.pf === false ? 0 : o.ceiling ? Math.max(0, Math.min(basic, pr.wageCeiling - (o.pfUsed || 0))) : basic;
+  const pfE = Math.round((pfWage * pr.pf) / 100);
   const pfR = pfE;
-  const adm = Math.round((basic * (o.adminPct ?? 1)) / 100);
-  const esiOn = !!s.esic && gross > 0 && gross <= 21000;
-  const esiE = esiOn ? Math.ceil(gross * 0.0075) : 0;
-  const esiR = esiOn ? Math.ceil(gross * 0.0325) : 0;
-  const adv = o.adv || 0, ptax = o.ptax || 0, emi = o.emi || 0, tds = o.tds || 0;
-  const net = gross - pfE - esiE - ptax - adv - emi - tds - exD;
-  const ctc = gross + pfR + esiR + adm;
-  return { pd, basic, hra, ta, sp, gross, pfE, esiE, pfR, esiR, adm, net, ctc, exE, exD };
+  const adm = o.epfo ? Math.round((pfWage * pr.admin) / 100) : Math.round((basic * (o.adminPct ?? 1)) / 100);
+  const edli = o.epfo ? Math.round((Math.min(pfWage, pr.edliCeiling) * pr.edli) / 100) : 0;
+  const esiOn = !!s.esic && gross > 0 && ((o.esiMonthGross ?? gross) <= er.ceiling || !!o.esiCont);
+  const esiE = esiOn ? Math.ceil((gross * er.emp) / 100) : 0;
+  const esiR = esiOn ? Math.ceil((gross * er.er) / 100) : 0;
+  const adv = o.adv || 0, ptax = o.ptax || 0, emi = o.emi || 0, tds = o.tds || 0, lwfE = o.lwfE || 0, lwfR = o.lwfR || 0;
+  const net = gross - pfE - esiE - ptax - lwfE - adv - emi - tds - exD;
+  const ctc = gross + pfR + esiR + adm + edli + lwfR;
+  return { pd, basic, hra, ta, sp, gross, pfW: pfWage, pfE, esiE, pfR, esiR, adm, edli, lwfE, lwfR, otHrs: o.otHrs || 0, otAmt, net, ctc, exE, exD };
 }
 
 export const daysInMonth = (m: string) => {
@@ -83,11 +100,12 @@ export type AttRec = { d: string; s: string };
  *  - nothing marked -> LOP (unmarked)
  * Days before joining and after the last working day are LOP too.
  */
-export function monthSummary(m: string, o: { weeklyOff: number[]; holidays: string[]; att: AttRec[]; leaves: Leave[]; today: string; doj?: string; lwd?: string }) {
+export function monthSummary(m: string, o: { weeklyOff: number[]; holidays: string[]; att: AttRec[]; leaves: Leave[]; today: string; doj?: string; lwd?: string; from?: string; to?: string }) {
   const attOf = new Map(o.att.map((a) => [a.d, a.s]));
   const hol = new Set(o.holidays);
   const out = { lop: 0, cl: 0, ml: 0, unmarked: [] as string[] };
   for (const d of monthDays(m)) {
+    if ((o.from && d < o.from) || (o.to && d > o.to)) continue; // pay periods: only this period's days
     if ((o.doj && d < o.doj) || (o.lwd && d > o.lwd)) { out.lop += 1; continue; }
     if (o.weeklyOff.includes(dayOfWeek(d)) || hol.has(d)) continue;
     if (d > o.today) continue;

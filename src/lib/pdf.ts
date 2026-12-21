@@ -73,7 +73,7 @@ export async function slipPdf(s: R, e: R, c: R, ytd: R, logoBytes?: Uint8Array |
 
   // ---- title ----
   rect(y, 16, true);
-  const title = "PAYSLIP FOR THE MONTH OF " + mon(s.m).toUpperCase();
+  const title = s.ps ? `PAYSLIP FOR ${clean(s.ps)} TO ${clean(s.pe)} (PERIOD ${s.pn} OF ${s.pof}, ${mon(s.m).toUpperCase()})` : "PAYSLIP FOR THE MONTH OF " + mon(s.m).toUpperCase();
   pg.drawText(title, { x: L + (W - B.widthOfTextAtSize(title, 9)) / 2, y: y - 11.5, font: B, size: 9 });
   y -= 16;
 
@@ -126,11 +126,14 @@ export async function slipPdf(s: R, e: R, c: R, ytd: R, logoBytes?: Uint8Array |
     ["Basic", s.basic, ytd.basic], ["House Rent Allowance", s.hra, ytd.hra],
     ["Travel Allowance", s.ta, ytd.ta], ["Special Allowance", s.sp, ytd.sp],
   ];
-  const exOf = (t: string) => (s.ex ?? []).filter((x: A) => x.t === t).slice(0, 4);
+  // components, then arrears and full-and-final lines (half-page slip: the first few of each)
+  const exOf = (t: string) => [...(s.ex ?? []), ...(s.adj ?? [])].filter((x: A) => x.t === t).slice(0, 6);
+  if (s.otAmt > 0) earn.push([`Overtime (${s.otHrs} h)`, s.otAmt, null]);
   for (const x of exOf("e")) earn.push([x.n, x.a, null as unknown as number]);
   const ded: [string, number, number | null][] = [["Provident Fund", s.pfE, ytd.pfE]];
   if (s.esiE > 0 || ytd.esiE > 0) ded.push(["ESIC", s.esiE, ytd.esiE]);
   if (s.ptax > 0 || ytd.ptax > 0) ded.push(["Professional Tax", s.ptax, ytd.ptax]);
+  if (s.lwfE > 0) ded.push(["Labour Welfare Fund", s.lwfE, null]);
   ded.push(["Advance Recovery", s.adv || 0, ytd.adv]);
   if (s.emi > 0 || ytd.emi > 0) ded.push(["Loan EMI", s.emi || 0, ytd.emi]);
   if (s.tds > 0 || ytd.tds > 0) ded.push(["Income Tax (TDS)", s.tds || 0, ytd.tds]);
@@ -147,7 +150,7 @@ export async function slipPdf(s: R, e: R, c: R, ytd: R, logoBytes?: Uint8Array |
     if (ded[i]) cell(hx, ...ded[i]);
     y -= RH;
   }
-  const totDed = (s.pfE || 0) + (s.esiE || 0) + (s.ptax || 0) + (s.adv || 0) + (s.emi || 0) + (s.tds || 0) + (s.exD || 0);
+  const totDed = (s.pfE || 0) + (s.esiE || 0) + (s.ptax || 0) + (s.lwfE || 0) + (s.adv || 0) + (s.emi || 0) + (s.tds || 0) + (s.exD || 0);
   const ytdDed = (ytd.pfE || 0) + (ytd.esiE || 0) + (ytd.ptax || 0) + (ytd.adv || 0) + (ytd.emi || 0) + (ytd.tds || 0);
   rect(y, RH, true); lines(y, RH);
   cell(L, "Total Earnings", s.gross, ytd.gross, true);
@@ -168,7 +171,7 @@ export async function slipPdf(s: R, e: R, c: R, ytd: R, logoBytes?: Uint8Array |
   // ---- employer side + payment status ----
   rect(y, RH);
   text(L + 4, y - 9.8,
-    `Employer contribution (not deducted from you):  PF ${amt(s.pfR)}  |  ESIC ${amt(s.esiR)}  |  Admin charges ${amt(s.adm)}  |  Monthly CTC ${amt(s.ctc)}`,
+    `Employer contribution (not deducted from you):  PF ${amt(s.pfR)}  |  ESIC ${amt(s.esiR)}  |  Admin ${amt(s.adm)}${s.edli ? `  |  EDLI ${amt(s.edli)}` : ""}${s.lwfR ? `  |  LWF ${amt(s.lwfR)}` : ""}  |  Monthly CTC ${amt(s.ctc)}`,
     false, 7, W - 8, grey);
   y -= RH;
   rect(y, RH);

@@ -6,6 +6,7 @@ import { useSubmit, type Any } from "@/components/hooks";
 import ListEditor from "@/components/ListEditor";
 import { Icon } from "@/components/icons";
 import { fmtDate } from "@/lib/fmt";
+import { PT_STATES } from "@/lib/ptrules";
 
 const TABS = ["Organisation", "Pay components", "Email", "Payroll options", "Backup"];
 
@@ -97,8 +98,32 @@ export default function Page() {
               <p className="mt-1 pl-6 text-xs text-slate-500">Unmarked working days count as loss of pay. Turn this off if you prefer to enter or import absent days yourself.</p></div>
             <div><Check label="Suggest TDS on salary automatically" checked={!!s.tdsAuto} onChange={(e) => setS({ ...s, tdsAuto: e.target.checked })} />
               <p className="mt-1 pl-6 text-xs text-slate-500">Estimates monthly TDS from the employee&apos;s declaration using the 2026-27 slabs (surcharge is not handled). It is a suggestion: have your CA confirm it before relying on it. HR can still overwrite the TDS on any payslip.</p></div>
+            <div><Check label="Work out professional tax from each branch's state" checked={!!s.ptAuto} onChange={(e) => setS({ ...s, ptAuto: e.target.checked })} />
+              <p className="mt-1 pl-6 text-xs text-slate-500">PT is a fixed amount from the state&apos;s slab table (never a percentage), at most Rs 2,500 a year. It follows the employee&apos;s branch state; Maharashtra uses the employee&apos;s gender. Half-yearly and annual states are collected in equal monthly parts and settled in the period&apos;s last month. A PT you type in or import on a payslip is kept as it is. Have your CA confirm the slabs.</p>
+              {s.ptAuto && (
+                <details className="mt-2 pl-6 text-xs text-slate-600">
+                  <summary className="cursor-pointer font-medium text-brand-700">Which states are loaded</summary>
+                  <ul className="mt-2 grid gap-1 sm:grid-cols-2">
+                    {PT_STATES.map((st) => (
+                      <li key={st.code}><span className="font-medium text-slate-800">{st.name}</span>{" "}
+                        {st.none ? <span className="text-slate-400">no PT</span> : st.missing ? <Badge tone="amber">enter by hand</Badge> : <span className="text-slate-500">{st.rules.map((r) => r.cycle === "month" ? "monthly" : r.cycle === "half" ? "half-yearly" : "yearly")[0]} slabs{st.rules.some((r) => r.verify) ? " (check with CA)" : ""}</span>}</li>
+                    ))}
+                  </ul>
+                </details>
+              )}
+            </div>
+            <div><Check label="Work out Labour Welfare Fund from each branch's state" checked={!!s.lwfAuto} onChange={(e) => setS({ ...s, lwfAuto: e.target.checked })} />
+              <p className="mt-1 pl-6 text-xs text-slate-500">Deducted only in the state&apos;s LWF months (June and December, December, or monthly); the employer share is added to CTC. <b>These rates are not from your own guide:</b> confirm them with your CA before switching this on. Delhi&apos;s paise amounts are entered by hand.</p></div>
+            <div><Check label="Finance confirms payroll before it is published" checked={!!s.finFlow} onChange={(e) => setS({ ...s, finFlow: e.target.checked })} />
+              <p className="mt-1 pl-6 text-xs text-slate-500">HR (or each branch&apos;s HR) presses Submit to Finance on the payroll page. Finance checks the totals and confirms, which publishes the payslips and queues the salaries, or returns it with a reason. HR can no longer publish directly.</p></div>
+            <div><Check label="Use EPFO charges: admin 0.50% and EDLI 0.50% of PF wages" checked={!!s.epfo} onChange={(e) => setS({ ...s, epfo: e.target.checked })} />
+              <p className="mt-1 pl-6 text-xs text-slate-500">Off: admin charges stay at the % of basic set under Company details (as before). On: EPF admin and EDLI are worked out separately, as EPFO bills them. Payslips already made don&apos;t change.</p></div>
+            <div className="grid max-w-md grid-cols-2 gap-3">
+              <Input label="Statutory bonus %" type="number" min={8.33} max={20} step="0.01" value={s.bonusPct ?? 8.33} onChange={(e) => setS({ ...s, bonusPct: e.target.value })} hint="8.33% to 20%" />
+              <Input label="Minimum wage for bonus (monthly)" type="number" min={0} value={s.minWage ?? 0} onChange={(e) => setS({ ...s, minWage: e.target.value })} hint="If above Rs 7,000, bonus is worked on this" />
+            </div>
           </div>
-          <div className="mt-5"><Btn disabled={busy} onClick={() => save(["autoSync", "tdsAuto"], "Payroll options")}>Save</Btn></div>
+          <div className="mt-5"><Btn disabled={busy} onClick={() => save(["autoSync", "tdsAuto", "ptAuto", "lwfAuto", "epfo", "finFlow", "bonusPct", "minWage"], "Payroll options")}>Save</Btn></div>
         </Card>
       )}
 

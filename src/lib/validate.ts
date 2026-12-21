@@ -60,6 +60,7 @@ export const empZ = z.object({
   dept: txt(60),
   loc: txt(60),
   dob: z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/, "Date of birth must be YYYY-MM-DD").default(""),
+  gender: z.enum(["", "m", "f", "o"]).default(""),
   doj: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date of joining is required"),
   phone: plain(RE.phone, "Invalid mobile number"),
   pan: up(RE.pan, "Invalid PAN"),
@@ -76,6 +77,7 @@ export const empZ = z.object({
   sp: z.coerce.number().min(0).max(10000000).default(0),
   pf: z.boolean().default(true),
   esic: z.boolean().default(false),
+  payFreq: z.enum(["", "monthly", "semi", "weekly"]).default(""), // "" = monthly
   photo: z
     .string()
     .max(15000)
@@ -94,7 +96,7 @@ const n = (max = 100000000) => z.number().min(0).max(max);
 export const slipPatchZ = z
   .object({
     wd: z.number().int().min(1).max(31), lop: n(31), cl: n(31), ml: n(31),
-    adv: n(), ptax: n(), tds: n(),
+    adv: n(), ptax: n(), tds: n(), lwfE: n(), lwfR: n(), otHrs: z.number().min(0).max(300),
     ex: z.array(z.object({ n: z.string().trim().min(1).max(40), t: z.enum(["e", "d"]), a: z.number().min(0).max(100000000) })).max(20),
     payDate: dateZ, pfDate: dateZ,
     paid: z.boolean(), pfDone: z.boolean(), pub: z.boolean(), recalc: z.boolean(), sync: z.boolean(),
@@ -135,7 +137,8 @@ export const settingsZ = z.object({
     invite: z.boolean(), published: z.boolean(), approvals: z.boolean(), escalateDays: z.coerce.number().int().min(1).max(30) }),
   policy: z.object({ claimDays: z.coerce.number().int().min(1).max(365), billAbove: z.coerce.number().min(0), loanMultiple: z.coerce.number().min(0).max(24),
     loanMonths: z.coerce.number().int().min(1).max(60), attDays: z.coerce.number().int().min(0).max(30), mgrDays: z.coerce.number().int().min(0).max(31) }),
-  autoSync: z.boolean(), tdsAuto: z.boolean(),
+  autoSync: z.boolean(), tdsAuto: z.boolean(), ptAuto: z.boolean(), lwfAuto: z.boolean(), epfo: z.boolean(), finFlow: z.boolean(),
+  bonusPct: z.coerce.number().min(8.33).max(20), minWage: z.coerce.number().int().min(0).max(1000000),
 }).partial();
 export const changePwZ = z.object({ current: z.string().min(1).max(100), password: pwZ });
 

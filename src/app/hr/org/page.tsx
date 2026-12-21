@@ -3,6 +3,7 @@ import { FormEvent, ReactNode, useMemo, useState } from "react";
 import { api } from "@/lib/client";
 import { Badge, Btn, Card, Check, Empty, Input, Msg, PageHeader, inputCls } from "@/components/ui";
 import { useApi, useSubmit, type Any } from "@/components/hooks";
+import { PT_STATES, stateOf } from "@/lib/ptrules";
 
 const TABS = ["Branches", "Departments", "Teams", "Roles", "Role assignments"] as const;
 type Tab = (typeof TABS)[number];
@@ -102,7 +103,14 @@ function Branches({ o, busy, send, name }: Ctx) {
           <Input label="Name" required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} hint={id ? "Renaming updates every employee in this branch." : undefined} />
           <div className="grid grid-cols-2 gap-3">
             <Input label="Code" value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} />
-            <Input label="State" required value={f.state} onChange={(e) => setF({ ...f, state: e.target.value })} hint="Professional tax and labour welfare fund follow the branch's state" />
+            <label className="block"><span className="mb-1.5 block text-xs font-medium text-slate-600">State</span>
+              <select required className={inputCls} value={stateOf(f.state)?.name ?? f.state} onChange={(e) => setF({ ...f, state: e.target.value })}>
+                <option value="">Choose…</option>
+                {f.state && !stateOf(f.state) && <option value={f.state}>{f.state} (not recognised)</option>}
+                {[...PT_STATES].sort((a, b) => a.name.localeCompare(b.name)).map((s) => <option key={s.code} value={s.name}>{s.name}</option>)}
+              </select>
+              <span className="mt-1 block text-xs text-slate-500">Professional tax follows the branch&apos;s state</span>
+            </label>
           </div>
           <Input label="Address" value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} />
           <Input label="PIN code" value={f.pincode} onChange={(e) => setF({ ...f, pincode: e.target.value })} />

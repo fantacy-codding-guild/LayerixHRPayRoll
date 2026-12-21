@@ -1,4 +1,5 @@
 "use client";
+import { periodLabel } from "@/lib/periods";
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useMeta } from "@/components/hooks";
@@ -7,6 +8,8 @@ import { Btn, Card, Empty, Msg, PageHeader, Stat, btnCls, inputCls } from "@/com
 import { Icon } from "@/components/icons";
 import { monthName, short } from "@/lib/fmt";
 import type { Any } from "@/lib/useMe";
+import PrecheckPanel from "@/components/PrecheckPanel";
+import PayrollSubmit from "@/components/PayrollSubmit";
 
 const prevMonth = () => {
   const n = new Date();
@@ -20,6 +23,7 @@ export default function Payroll() {
   const [msg, setMsg] = useState({ err: "", ok: "" });
   const [pay, setPay] = useState("");
   const [pf, setPf] = useState("");
+  const [tick, setTick] = useState(0); // re-runs the pre-payroll check after every change
 
   const load = useCallback(async () => {
     try { setData(await api(`/api/payroll?m=${m}`)); }
@@ -29,7 +33,7 @@ export default function Payroll() {
 
   async function run(fn: () => Promise<string>) {
     setMsg({ err: "", ok: "" });
-    try { const ok = await fn(); setMsg({ err: "", ok }); await load(); }
+    try { const ok = await fn(); setMsg({ err: "", ok }); await load(); setTick((t) => t + 1); }
     catch (e) { setMsg({ err: (e as Error).message, ok: "" }); }
   }
   const bulk = (b: object, done: string) => run(async () => { await api("/api/payroll/bulk", "POST", { m, ...b }); return done; });
@@ -68,6 +72,8 @@ export default function Payroll() {
         <Stat tone="accent" label="Net payable" value={short(tot.net)} />
         <Stat tone="amber" label="Published to employees" value={`${tot.pub} / ${data.slips.length}`} />
       </div>
+      <PrecheckPanel m={m} tick={tick} />
+      <PayrollSubmit m={m} tick={tick} onChange={load} />
 
       <Card className="mt-6" title="Bulk actions" subtitle="Apply to every payslip of this month">
         <div className="grid gap-6 lg:grid-cols-3">
@@ -102,7 +108,7 @@ export default function Payroll() {
           <table className="w-full text-left text-xs [&_td:first-child]:pl-4 [&_td]:px-2 [&_th:first-child]:pl-4 [&_th]:px-2 [&_td]:tabular-nums">
             <thead className="bg-slate-50 uppercase tracking-wider text-slate-500">
               <tr>
-                <th className="py-3">Employee</th><th>Work days</th><th>Absent</th><th>CL</th><th>ML</th><th>Advance</th><th>Prof. tax</th><th>TDS</th><th>Extras</th>
+                <th className="py-3">Employee</th><th>Work days</th><th>Absent</th><th>CL</th><th>ML</th><th>Advance</th><th>OT hrs</th><th>Prof. tax</th><th>LWF</th><th>TDS</th><th>Extras</th>
                 <th className="text-right">Gross</th><th className="text-right">PF</th><th className="text-right">Net</th>
                 <th>Salary date</th><th>Cr.</th><th>PF date</th><th>Dep.</th><th>Pub.</th><th />
               </tr>
@@ -124,14 +130,14 @@ export default function Payroll() {
 function Row({ s, reload, setMsg, locked, comps }: { s: Any; reload: () => void; setMsg: (m: { err: string; ok: string }) => void; locked: boolean; comps: Any[] }) {
   const [f, setF] = useState({
     wd: String(s.wd), lop: String(s.lop || 0), cl: String(s.cl || 0), ml: String(s.ml || 0),
-    adv: String(s.adv || 0), ptax: String(s.ptax || 0), tds: String(s.tds || 0),
+    adv: String(s.adv || 0), ptax: String(s.ptax || 0), tds: String(s.tds || 0), otHrs: String(s.otHrs || 0), lwfE: String(s.lwfE || 0),
     payDate: s.payDate || "", paid: !!s.paid, pfDate: s.pfDate || "", pfDone: !!s.pfDone, pub: !!s.pub,
   });
   const [ex, setEx] = useState<{ n: string; t: string; a: number }[]>((s.ex ?? []).map((x: Any) => ({ n: x.n, t: x.t, a: x.a })));
   const [pick, setPick] = useState("");
   const [amt, setAmt] = useState("");
   const frozen = locked || (s.pub && f.pub);
-  const num = (k: "wd" | "lop" | "cl" | "ml" | "adv" | "ptax" | "tds", w = "w-14") => (
+  const num = (k: "wd" | "lop" | "cl" | "ml" | "adv" | "ptax" | "tds" | "otHrs" | "lwfE", w = "w-14") => (
     <td className="py-2 pr-2">
       <input className={`${w} rounded-md border border-slate-300 px-1.5 py-1 text-xs disabled:bg-slate-100 disabled:text-slate-400`} type="number" min={0} step="0.5"
         disabled={frozen} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} />
@@ -142,7 +148,7 @@ function Row({ s, reload, setMsg, locked, comps }: { s: Any; reload: () => void;
   async function save() {
     try {
       await api(`/api/payroll/${s._id}`, "PUT", {
-        wd: Number(f.wd), lop: Number(f.lop), cl: Number(f.cl), ml: Number(f.ml), adv: Number(f.adv), ptax: Number(f.ptax), tds: Number(f.tds), ex,
+        wd: Number(f.wd), lop: Number(f.lop), cl: Number(f.cl), ml: Number(f.ml), adv: Number(f.adv), ptax: Number(f.ptax), tds: Number(f.tds), otHrs: Number(f.otHrs), lwfE: Number(f.lwfE), ex,
         payDate: f.payDate, paid: f.paid, pfDate: f.pfDate, pfDone: f.pfDone, pub: f.pub,
       });
       setMsg({ err: "", ok: `Saved ${s.uid?.name}` });
@@ -152,12 +158,13 @@ function Row({ s, reload, setMsg, locked, comps }: { s: Any; reload: () => void;
 
   return (
     <tr className="align-middle hover:bg-slate-50/70">
-      <td className="whitespace-nowrap py-2"><p className="text-sm font-medium text-slate-900">{s.uid?.name}</p><p className="text-slate-400">{s.uid?.eid}</p></td>
-      {num("wd")}{num("lop")}{num("cl")}{num("ml")}{num("adv", "w-20")}{num("ptax", "w-16")}{num("tds", "w-16")}
+      <td className="whitespace-nowrap py-2"><p className="text-sm font-medium text-slate-900">{s.uid?.name}</p><p className="text-slate-400">{s.uid?.eid}{s.finSt && <span className="ml-1 rounded bg-amber-50 px-1 text-amber-700">{s.finSt === "submitted" ? "with Finance" : "Finance ok"}</span>}{s.ps && <span className="ml-1 rounded bg-sapphire-50 px-1 text-sapphire-700" title={`Pay period ${s.pn} of ${s.pof}`}>{periodLabel(s, s.m) || "period"}</span>}</p></td>
+      {num("wd")}{num("lop")}{num("cl")}{num("ml")}{num("adv", "w-20")}{num("otHrs")}{num("ptax", "w-16")}{num("lwfE")}{num("tds", "w-16")}
       <td className="py-2 pr-2">
         <details className="relative">
-          <summary className="cursor-pointer whitespace-nowrap text-brand-600">{ex.length ? `${ex.length} item(s)` : "Add"}</summary>
+          <summary className="cursor-pointer whitespace-nowrap text-brand-600">{ex.length + (s.adj?.length ?? 0) ? `${ex.length + (s.adj?.length ?? 0)} item(s)` : "Add"}</summary>
           <div className="absolute z-10 mt-1 w-64 rounded-lg border border-slate-200 bg-white p-3 shadow-lg">
+            {(s.adj ?? []).map((x: Any, i: number) => <div key={`a${i}`} className="mb-1 text-xs text-plum-700">{x.n} ({x.t === "d" ? "-" : "+"}{x.a})</div>)}
             {ex.map((x, i) => <div key={i} className="mb-1 flex items-center justify-between text-xs"><span>{x.n} ({x.t === "d" ? "-" : "+"}{x.a})</span>{!frozen && <button onClick={() => setEx(ex.filter((_, j) => j !== i))} className="text-red-600">x</button>}</div>)}
             {!frozen && (
               <div className="mt-2 flex gap-1">
