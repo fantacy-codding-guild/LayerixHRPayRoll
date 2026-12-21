@@ -142,6 +142,17 @@ try {
   check("the same payment can't join a second batch", r.status === 409, `${r.status}`);
   r = await call(P.hr, "PUT", `/api/payroll/${S.a._id}`, { pub: false });
   check("a payslip whose salary is in a batch can't be unpublished", r.status === 409 && /batch/.test(r.j.error), `${r.status} ${r.j.error}`);
+  r = await call(P.fin, "POST", `/api/batches/${batchId}/file`, {}, true);
+  check("no bank file before the batch is released", r.status === 409 && /Release/.test(r.j.error), `${r.status} ${r.j.error ?? ""}`);
+  r = await call(P.hr, "POST", `/api/batches/${batchId}/release`, undefined, true);
+  check("the preparer can't release their own batch", r.status === 403 && /maker-checker/.test(r.j.error), `${r.status} ${r.j.error}`);
+  r = await call(P.fin, "POST", `/api/batches/${batchId}/release`);
+  check("releasing needs two-step login", r.status === 403 && /two-step/i.test(r.j.error), `${r.status} ${r.j.error}`);
+  r = await call(P.fin, "POST", `/api/batches/${batchId}/release`, undefined, true);
+  rows = await C("payables").find({ batchId: new ObjectId(batchId) }).toArray();
+  check("finance, with two-step login, releases it", r.status === 200 && rows.every((x) => x.status === "released"), `${r.status} ${r.j.error ?? ""}`);
+  r = await call(P.hr, "POST", `/api/batches/${batchId}/cancel`, { reason: "too late" });
+  check("a released batch can't be cancelled", r.status === 400, `${r.status}`);
   r = await call(P.fin, "POST", `/api/batches/${batchId}/file`, {});
   check("the bank file needs two-step login", r.status === 403, `${r.status}`);
   r = await call(P.c, "POST", `/api/batches/${batchId}/file`, {}, true);
@@ -152,15 +163,6 @@ try {
   if (r.buf) { const wb = new ExcelJS.Workbook(); await wb.xlsx.load(r.buf); wb.worksheets[0].eachRow((row) => { if (String(row.getCell(2).value) === "Staff Alpha") acc = String(row.getCell(8).value); }); }
   check("finance downloads it with the real account number", r.status === 200 && acc === "123456789012", `${r.status} acc=${acc}`);
   check("the download is in the audit log", !!(await C("audits").findOne({ a: "download", sm: /Bank file/ })));
-  r = await call(P.hr, "POST", `/api/batches/${batchId}/release`, undefined, true);
-  check("the preparer can't release their own batch", r.status === 403 && /maker-checker/.test(r.j.error), `${r.status} ${r.j.error}`);
-  r = await call(P.fin, "POST", `/api/batches/${batchId}/release`);
-  check("releasing needs two-step login", r.status === 403 && /two-step/i.test(r.j.error), `${r.status} ${r.j.error}`);
-  r = await call(P.fin, "POST", `/api/batches/${batchId}/release`, undefined, true);
-  rows = await C("payables").find({ batchId: new ObjectId(batchId) }).toArray();
-  check("finance, with two-step login, releases it", r.status === 200 && rows.every((x) => x.status === "released"), `${r.status} ${r.j.error ?? ""}`);
-  r = await call(P.hr, "POST", `/api/batches/${batchId}/cancel`, { reason: "too late" });
-  check("a released batch can't be cancelled", r.status === 400, `${r.status}`);
 
   console.log("\n[6] Recording the bank's result");
   const failedBody = { ref: "UTR778899", on: today, reason: "Checked the bank statement", failed: [{ id: ids.loan, reason: "Account closed" }] };

@@ -415,7 +415,9 @@ const bankTplSchema = new Schema(
     format: { type: String, default: "xlsx" }, delimiter: { type: String, default: "," }, header: { type: Boolean, default: true },
     columns: [new Schema({ header: String, field: String, value: String }, { _id: false })],
     resp: { ref: String, acc: String, amount: String, status: String, utr: String, reason: String, date: String, okWords: [String] },
-    isDefault: Boolean, by: Schema.Types.ObjectId, bn: String },
+    isDefault: Boolean, by: Schema.Types.ObjectId, bn: String,
+    // maker-checker: a format decides where money goes, so every change waits for a second person's approval
+    ok: { type: Boolean, default: false }, okBy: Schema.Types.ObjectId, okBn: String, okAt: Date },
   { timestamps: true }
 );
 bankTplSchema.index({ cid: 1, name: 1 }, { unique: true });

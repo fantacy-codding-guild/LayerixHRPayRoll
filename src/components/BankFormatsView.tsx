@@ -25,6 +25,7 @@ export default function BankFormatsView() {
   const [v, setV] = useState<Any | null>(null);
   const [respHeads, setRespHeads] = useState<string[]>([]);
   const [msg, setMsg] = useState({ err: "", ok: "" });
+  const [look, setLook] = useState<string | null>(null);
   const { run, busy } = useSubmit();
   const upRef = useRef<HTMLInputElement>(null), resRef = useRef<HTMLInputElement>(null);
   const fields: Record<string, string> = data?.fields ?? {};
@@ -46,13 +47,18 @@ export default function BankFormatsView() {
       const okWords = String(v.okWords ?? "").split(",").map((x) => x.trim()).filter(Boolean);
       const body = { name: v.name, bank: v.bank || undefined, format: v.format, delimiter: v.format === "xlsx" ? undefined : v.delimiter, header: v.header, isDefault: v.isDefault, columns: v.columns, resp: { ...resp, ...(okWords.length ? { okWords } : {}) } };
       await api(v._id ? `/api/bank-templates/${v._id}` : "/api/bank-templates", v._id ? "PUT" : "POST", body);
-      setMsg({ err: "", ok: `Saved "${v.name}". It is now offered when downloading a batch's bank file.` });
+      setMsg({ err: "", ok: `Saved "${v.name}". A second person who releases payments must approve it before it can be used.` });
       setV(null); setRespHeads([]); reload();
     } catch (x) { setMsg({ err: (x as Error).message, ok: "" }); }
   });
   const remove = (t: Any) => run(async () => {
     if (!window.confirm(`Remove the bank format "${t.name}"?`)) return;
     try { await api(`/api/bank-templates/${t._id}`, "DELETE"); reload(); } catch (x) { setMsg({ err: (x as Error).message, ok: "" }); }
+  });
+  const approve = (t: Any) => run(async () => {
+    setMsg({ err: "", ok: "" });
+    try { await api(`/api/bank-templates/${t._id}/approve`, "POST", { seen: t.updatedAt }); setLook(null); setMsg({ err: "", ok: `"${t.name}" approved. It can now be used for bank files.` }); reload(); }
+    catch (x) { setMsg({ err: (x as Error).message, ok: "" }); reload(); }
   });
   const setCol = (i: number, patch: Any) => setV({ ...v, columns: v.columns.map((c: Any, j: number) => (j === i ? { ...c, ...patch } : c)) });
 
@@ -130,9 +136,27 @@ export default function BankFormatsView() {
         {(data?.items ?? []).map((t: Any) => (
           <div key={t._id} className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-5 py-4 last:border-0">
             <div className="min-w-0 flex-1">
-              <p className="font-serif text-[15px] font-semibold text-slate-900">{t.name} {t.isDefault && <Badge tone="blue">Default</Badge>}</p>
-              <p className="mt-0.5 text-xs text-slate-500">{t.bank ? `${t.bank} · ` : ""}{String(t.format).toUpperCase()} · {t.columns.length} columns · {t.resp?.ref || t.resp?.acc ? "result file mapped" : "result file not mapped"}</p>
+              <p className="font-serif text-[15px] font-semibold text-slate-900">{t.name} {t.isDefault && <Badge tone="blue">Default</Badge>}{" "}
+                {t.ok ? <Badge tone="green">Approved by {t.okBn}</Badge> : <Badge tone="gold">Waiting for approval</Badge>}</p>
+              <p className="mt-0.5 text-xs text-slate-500">{t.bank ? `${t.bank} · ` : ""}{String(t.format).toUpperCase()} · {t.columns.length} columns · {t.resp?.ref || t.resp?.acc ? "result file mapped" : "result file not mapped"}{t.bn ? ` · last changed by ${t.bn}` : ""}</p>
+              {look === t._id && (
+                <div className="mt-3 overflow-x-auto rounded-lg border border-slate-200 animate-fade">
+                  <table className="w-full text-sm">
+                    <thead><tr className="bg-slate-50 text-xs text-slate-500"><th className="px-3 py-1.5 text-left font-medium">Bank&apos;s column</th><th className="px-3 py-1.5 text-left font-medium">Filled with</th></tr></thead>
+                    <tbody>{t.columns.map((c: Any, i: number) => (
+                      <tr key={i} className="border-t border-slate-100"><td className="px-3 py-1.5 text-slate-800">{c.header}</td>
+                        <td className="px-3 py-1.5">{c.field === "fixed" ? <span className="font-semibold text-amber-800">Fixed: {c.value}</span> : fields[c.field] ?? c.field}</td></tr>
+                    ))}</tbody>
+                  </table>
+                  <p className="border-t border-slate-100 px-3 py-2 text-xs text-slate-500">Check every fixed value, especially account numbers: they go on every row of every bank file.</p>
+                </div>
+              )}
             </div>
+            {!t.ok && data.canApprove && String(t.by) !== data.me && <>
+              {look === t._id
+                ? <Btn className="!py-1.5" disabled={busy} onClick={() => approve(t)}>Approve this version</Btn>
+                : <Btn variant="sec" className="!py-1.5" onClick={() => setLook(t._id)}>Review</Btn>}
+            </>}
             {data.canEdit && <>
               <Btn variant="sec" className="!py-1.5" onClick={() => { setV({ ...empty, ...t, okWords: (t.resp?.okWords ?? []).join(", "), resp: t.resp ?? {} }); setRespHeads([]); }}>Edit</Btn>
               <Btn variant="ghost" className="!py-1.5" onClick={() => remove(t)}>Remove</Btn>

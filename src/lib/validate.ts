@@ -212,3 +212,4 @@ export const bankTplZ = z.object({
   resp: z.object({ ref: colName.optional(), acc: colName.optional(), amount: colName.optional(), status: colName.optional(), utr: colName.optional(), reason: colName.optional(), date: colName.optional(),
     okWords: z.array(z.string().trim().min(1).max(30)).max(12).optional() }).optional(),
 });
+export const tplApproveZ = z.object({ seen: z.string().trim().min(10).max(40) });

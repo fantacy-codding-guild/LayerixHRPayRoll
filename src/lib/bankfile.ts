@@ -3,6 +3,7 @@
  * of its columns to one of FIELDS (or a fixed value). The result file is read the same way, through a mapping.
  * Pure functions here (no database), so they are unit-tested; the service layer adds people, rights and storage.
  */
+import { inflateRawSync } from "node:zlib";
 import ExcelJS from "exceljs";
 
 export const FIELDS = {
@@ -35,7 +36,7 @@ export function fillRows(columns: Column[], lines: Line[]): (string | number)[][
 
 /** The filled file in the template's format. CSV/TXT keep account numbers as text (no Excel rounding). */
 export async function writeFile(t: { format?: string; delimiter?: string; header?: boolean }, headers: string[], rows: (string | number)[][]) {
-  const body = t.header === false ? rows : [headers, ...rows];
+  const body = t.header === false ? rows : [headers.map(safe), ...rows];
   if (t.format === "csv" || t.format === "txt") {
     const d = t.delimiter || ",";
     const esc = (v: string | number) => { const s = String(v); return s.includes(d) || s.includes('"') || /[\r\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; };
@@ -49,7 +50,64 @@ export async function writeFile(t: { format?: string; delimiter?: string; header
   return { buf: Buffer.from(await wb.xlsx.writeBuffer()), mime: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", ext: "xlsx" };
 }
 
+// ---------------- checking a format ----------------
+
+// Columns that say who gets the money or how much: they must always come from the payment line, never a fixed value,
+// or one edit to a format could send every payment to the same account.
+const PAYEE_HEAD = /benef|\bbene\b|payee|credit|receiver|recipient|\bto\s*(a\/?c|acc)|ifsc|amount|\bamt\b|^\s*(a\/?c|acc(oun)?t)\s*(no|num|number)?\.?\s*$|^\s*name\s*$/i;
+const PAYER_HEAD = /debit|remitter|sender|corporate|\bfrom\b|client\s*code/i;
+const ONCE: Field[] = ["acc", "ifsc", "amount", "name", "lineRef"];
+
+/** Why a column mapping is unsafe or incomplete, or null when it is fine. */
+export function columnProblem(columns: Column[]): string | null {
+  if (columns.some((c) => !isField(c.field))) return "Unknown field in the column mapping";
+  const heads = columns.map((c) => c.header.trim().toLowerCase());
+  if (new Set(heads).size !== heads.length) return "Two columns have the same heading";
+  if (columns.some((c) => /^[=+\-@\t\r]/.test(c.header))) return "A column heading can't start with = + - or @";
+  for (const f of ONCE) if (columns.filter((c) => c.field === f).length > 1) return `"${FIELDS[f]}" can be used in one column only`;
+  if (!columns.some((c) => c.field === "acc") || !columns.some((c) => c.field === "amount")) return "Map at least the account number and the amount columns";
+  for (const c of columns) {
+    if (c.field !== "fixed") continue;
+    if (!(c.value ?? "").trim()) return `Give a value for the fixed column "${c.header}"`;
+    if (PAYEE_HEAD.test(c.header) && !PAYER_HEAD.test(c.header)) return `"${c.header}" says who is paid or how much, so it must come from each payment, not a fixed value`;
+  }
+  return null;
+}
+
 // ---------------- reading files ----------------
+
+const ZIP_MAX_BYTES = 40 * 1024 * 1024, ZIP_MAX_ENTRIES = 2000;
+/**
+ * An .xlsx is a zip: a 5 MB upload can unpack to gigabytes. Inflate every entry here with a hard output cap
+ * (the sizes the zip declares are not trusted) before the spreadsheet reader sees it.
+ */
+export function assertZipBudget(buf: Buffer) {
+  const bad = (m = "This file is not a readable .xlsx workbook") => { throw new Error(m); };
+  let eocd = -1;
+  for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 65535); i--) if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) bad();
+  const n = buf.readUInt16LE(eocd + 10);
+  let p = buf.readUInt32LE(eocd + 16);
+  if (n > ZIP_MAX_ENTRIES || n === 0xffff || p === 0xffffffff) bad("This workbook has too many parts to read");
+  let left = ZIP_MAX_BYTES;
+  for (let k = 0; k < n; k++) {
+    if (p + 46 > buf.length || buf.readUInt32LE(p) !== 0x02014b50) bad();
+    const method = buf.readUInt16LE(p + 10), csize = buf.readUInt32LE(p + 20);
+    const nl = buf.readUInt16LE(p + 28), el = buf.readUInt16LE(p + 30), cl = buf.readUInt16LE(p + 32), lo = buf.readUInt32LE(p + 42);
+    if (lo + 30 > buf.length || buf.readUInt32LE(lo) !== 0x04034b50) bad();
+    const start = lo + 30 + buf.readUInt16LE(lo + 26) + buf.readUInt16LE(lo + 28);
+    if (start + csize > buf.length) bad();
+    const data = buf.subarray(start, start + csize);
+    let size = 0;
+    if (method === 0) size = csize;
+    else if (method === 8) {
+      try { size = inflateRawSync(data, { maxOutputLength: left + 1 }).length; } catch { bad("This workbook unpacks to more than 40 MB, or is damaged"); }
+    } else bad();
+    left -= size;
+    if (left < 0) bad("This workbook unpacks to more than 40 MB, or is damaged");
+    p += 46 + nl + el + cl;
+  }
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function cellText(v: any): string {
@@ -94,6 +152,7 @@ export function parseDelimited(text: string, delimiter?: string): string[][] {
 export async function readTable(buf: Buffer, fileName: string, maxRows = 5000): Promise<{ headers: string[]; rows: Record<string, string>[] }> {
   let grid: string[][];
   if (/\.xlsx$/i.test(fileName)) {
+    assertZipBudget(buf);
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buf as unknown as ExcelJS.Buffer);
     const ws = wb.worksheets[0];
@@ -171,7 +230,7 @@ export function matchResults(resp: Resp, rows: Record<string, string>[], lines: 
 // ---------------- suggestions when mapping a new bank format ----------------
 
 const GUESS: [RegExp, Field][] = [
-  [/ifsc/i, "ifsc"], [/(a\/?c|acc(oun)?t)\s*(no|num|number)?|beneficiary\s*a\/?c/i, "acc"], [/amount|amt|value/i, "amount"],
+  [/debit|remitter|corporate\s*a\/?c|from\s*a\/?c/i, "fixed"], [/ifsc/i, "ifsc"], [/(\ba\/?c\b|acc(oun)?t)\s*(no|num|number)?/i, "acc"], [/amount|amt|value/i, "amount"],
   [/e-?mail/i, "email"], [/(emp|employee)\s*(id|code|no)/i, "eid"], [/bene(ficiary)?\s*name|payee|^name$|employee\s*name/i, "name"],
   [/mode|txn\s*type|payment\s*type|tran(saction)?\s*type/i, "mode"], [/narration|remark|purpose|description/i, "narration"],
   [/(customer|client|txn|unique|your)\s*ref|line\s*ref|^ref/i, "lineRef"], [/bank\s*name|^bank$/i, "bank"], [/date/i, "date"],
@@ -186,7 +245,7 @@ export function suggestField(header: string): Field {
 export function suggestResp(headers: string[]): Resp {
   const find = (re: RegExp) => headers.find((h) => re.test(h));
   return {
-    ref: find(/(customer|client|txn|unique|your)\s*ref|line\s*ref|^ref/i), acc: find(/(a\/?c|acc(oun)?t)\s*(no|num|number)?/i),
+    ref: find(/(customer|client|txn|unique|your)\s*ref|line\s*ref|^ref/i), acc: find(/(\ba\/?c\b|acc(oun)?t)\s*(no|num|number)?/i),
     amount: find(/amount|amt/i), status: find(/status|result/i), utr: find(/utr|bank\s*ref|rrn|transaction\s*id|ref(erence)?\s*no/i),
     reason: find(/reason|remark|error|description/i), date: find(/date/i),
   };

@@ -1,7 +1,7 @@
 // Bank files (Phase 4c / 4d). Run: npm test
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { fillRows, matchResults, parseDelimited, readTable, writeFile } from "../src/lib/bankfile.ts";
+import { assertZipBudget, columnProblem, fillRows, matchResults, parseDelimited, readTable, suggestField, writeFile } from "../src/lib/bankfile.ts";
 
 const lines = [
   { id: "p1", lineRef: "B7-001", name: "Asha Rao", amount: 40000, mode: "NEFT", bank: "SBI", acc: "123456789012", ifsc: "SBIN0000001", label: "Salary December 2026", date: "2027-01-01" },
@@ -56,4 +56,45 @@ test("'Failed' never counts as paid even if it contains an ok word; no status co
   const b = matchResults({ ref: "R", utr: "U" }, [{ R: "B7-001", U: "UTR1" }, { R: "B7-002", U: "" }], lines);
   assert.deepEqual(b.outcomes.map((o) => o.ok), [true, false]);
   assert.throws(() => matchResults({ status: "S" }, [], lines), /line reference/);
+});
+
+test("a format can't put a fixed value where the payee or amount goes, or map them twice", () => {
+  const base = [{ header: "Debit Account", field: "fixed", value: "0001112223" }, { header: "Beneficiary Account No", field: "acc" }, { header: "Amount", field: "amount" }];
+  assert.equal(columnProblem(base), null);
+  for (const h of ["Beneficiary Account No", "Credit Account", "Bene Name", "To A/c", "IFSC", "Amount", "Account Number"]) {
+    const cols = [...base, { header: base.some((c) => c.header === h) ? `${h} 2` : h, field: "fixed", value: "999" }];
+    assert.match(columnProblem(cols) ?? "", /who is paid|how much/, h);
+  }
+  assert.match(columnProblem([...base, { header: "Account 2", field: "acc" }]), /one column only/);
+  assert.match(columnProblem([...base, { header: "amount", field: "blank" }]), /same heading/);
+  assert.match(columnProblem([...base, { header: "=HYPERLINK(1)", field: "blank" }]), /can't start/);
+  assert.match(columnProblem([base[0], base[1]]), /account number and the amount/);
+  assert.match(columnProblem([{ ...base[0], value: " " }, base[1], base[2]]), /Give a value/);
+});
+
+test("headings are formula-guarded and 'Transaction Amount' is an amount, 'Debit Account' a fixed value", async () => {
+  const f = await writeFile({ format: "csv" }, ["=cmd", "Amount"], [["a", 1]]);
+  assert.equal(f.buf.toString().split("\r\n")[0], "'=cmd,Amount");
+  assert.equal(suggestField("Transaction Amount"), "amount");
+  assert.equal(suggestField("Debit Account"), "fixed");
+  assert.equal(suggestField("Bene A/C No"), "acc");
+});
+
+test("an .xlsx that unpacks to more than 40 MB is refused before the spreadsheet reader sees it", async () => {
+  const { deflateRawSync } = await import("node:zlib");
+  const zip = (name, raw) => {
+    const data = deflateRawSync(raw), n = Buffer.from(name);
+    const lh = Buffer.alloc(30); lh.writeUInt32LE(0x04034b50, 0); lh.writeUInt16LE(8, 8); lh.writeUInt32LE(data.length, 18); lh.writeUInt32LE(10, 22); lh.writeUInt16LE(n.length, 26);
+    const ch = Buffer.alloc(46); ch.writeUInt32LE(0x02014b50, 0); ch.writeUInt16LE(8, 10); ch.writeUInt32LE(data.length, 20); ch.writeUInt32LE(10, 24); ch.writeUInt16LE(n.length, 28); ch.writeUInt32LE(0, 42);
+    const cdOff = 30 + n.length + data.length, cd = Buffer.concat([ch, n]);
+    const eo = Buffer.alloc(22); eo.writeUInt32LE(0x06054b50, 0); eo.writeUInt16LE(1, 8); eo.writeUInt16LE(1, 10); eo.writeUInt32LE(cd.length, 12); eo.writeUInt32LE(cdOff, 16);
+    return Buffer.concat([lh, n, data, cd, eo]);
+  };
+  const bomb = zip("xl/sharedStrings.xml", Buffer.alloc(60 * 1024 * 1024)); // declares 10 bytes, really 60 MB
+  assert.ok(bomb.length < 200_000);
+  assert.throws(() => assertZipBudget(bomb), /40 MB/);
+  await assert.rejects(readTable(bomb, "bomb.xlsx"), /40 MB/);
+  assert.doesNotThrow(() => assertZipBudget(zip("a.xml", Buffer.alloc(1000))));
+  const real = await writeFile({ format: "xlsx" }, ["A", "B"], [["x", 1]]);
+  assert.doesNotThrow(() => assertZipBudget(real.buf));
 });

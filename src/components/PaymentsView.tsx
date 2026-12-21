@@ -230,7 +230,7 @@ function BatchRow({ b, me, can, busy, open, setOpen, items: all, act, tpls }: {
 }) {
   const mine = String(b.by) === me;
   const items = all.filter((i) => i.status === "released" || i.status === "batched"); // lines still open in this batch
-  const [tpl, setTpl] = useState<string>(String(b.tpl ?? tpls.find((t) => t.isDefault)?._id ?? ""));
+  const [tpl, setTpl] = useState<string>(String((tpls.find((t) => String(t._id) === String(b.tpl) && t.ok) ?? tpls.find((t) => t.isDefault && t.ok))?._id ?? ""));
   const [how, setHow] = useState<"file" | "hand">("file");
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<Any | null>(null);
@@ -303,9 +303,9 @@ function BatchRow({ b, me, can, busy, open, setOpen, items: all, act, tpls }: {
 
       {live && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          {b.ledger && (can.prepare || can.release) && (
+          {b.ledger && b.st === "released" && (can.prepare || can.release) && (
             <span className="inline-flex items-center gap-1.5">
-              {tpls.length > 0 && <select aria-label="Bank format" className={`${inputCls} w-44 py-1.5`} value={tpl} onChange={(e) => setTpl(e.target.value)}><option value="">Standard layout</option>{tpls.map((t) => <option key={t._id} value={t._id}>{t.name}</option>)}</select>}
+              {tpls.length > 0 && <select aria-label="Bank format" className={`${inputCls} w-44 py-1.5`} value={tpl} onChange={(e) => setTpl(e.target.value)}><option value="">Standard layout</option>{tpls.map((t) => <option key={t._id} value={t._id} disabled={!t.ok}>{t.name}{t.ok ? "" : " (waiting for approval)"}</option>)}</select>}
               <Btn variant="sec" disabled={busy} onClick={download}><Icon name="download" className="h-4 w-4" />Bank file</Btn>
             </span>
           )}
@@ -340,7 +340,7 @@ function BatchRow({ b, me, can, busy, open, setOpen, items: all, act, tpls }: {
             <>
               <div className="grid gap-3 sm:grid-cols-2">
                 <label className="block"><span className="mb-1.5 block text-xs font-medium text-slate-600">Bank format of the result file</span>
-                  <select className={inputCls} value={tpl} onChange={(e) => { setTpl(e.target.value); setPreview(null); }}><option value="">Choose…</option>{resultTpls.map((t) => <option key={t._id} value={t._id}>{t.name}</option>)}</select>
+                  <select className={inputCls} value={tpl} onChange={(e) => { setTpl(e.target.value); setPreview(null); }}><option value="">Choose…</option>{resultTpls.map((t) => <option key={t._id} value={t._id}>{t.name}{t.ok ? "" : " (waiting for approval: check only)"}</option>)}</select>
                 </label>
                 <label className="block"><span className="mb-1.5 block text-xs font-medium text-slate-600">Result file (.xlsx, .csv, .txt)</span>
                   <input type="file" accept=".xlsx,.csv,.txt" className={inputCls} onChange={(e) => { setFile(e.target.files?.[0] ?? null); setPreview(null); }} />

@@ -438,6 +438,7 @@ export async function importResult(u: SessionUser, id: string, file: { buf: Buff
   const b = await settleGate(u, id);
   const tpl: A = Types.ObjectId.isValid(tplId) ? await BankTemplate.findOne({ _id: tplId, cid: u.cid }).lean() : null;
   if (!tpl) throw new HttpError(400, "Choose the bank format that describes this result file.");
+  if (!dryRun && !tpl.ok) throw new HttpError(409, `The bank format "${tpl.name}" was changed and is waiting for a second person's approval.`);
   if (!tpl.resp?.ref && !(tpl.resp?.acc && tpl.resp?.amount)) throw new HttpError(400, `Map the result-file columns for "${tpl.name}" first (line reference, or account and amount).`);
   let table;
   try { table = await readTable(file.buf, file.name); } catch (e) { throw new HttpError(400, (e as Error).message); }
@@ -494,10 +495,14 @@ const LINK_MINUTES = 5;
 export async function bankFileLink(u: SessionUser, id: string, tplId?: string) {
   const b = await batchFor(u, id);
   if (!b.ledger) throw new HttpError(400, "This batch was made before the ledger.");
-  if (b.st === "cancelled") throw new HttpError(400, "This batch was cancelled.");
+  if (b.st !== "released") throw new HttpError(409, b.st === "prepared" ? "Release the batch first: the bank file is made only from a released batch." : "This batch has no open payments to send to the bank.");
   await assertFileRights(u, b);
   requireMfa(u);
-  if (tplId && !(Types.ObjectId.isValid(tplId) && (await BankTemplate.exists({ _id: tplId, cid: u.cid })))) throw new HttpError(404, "Bank format not found");
+  if (tplId) {
+    const t: A = Types.ObjectId.isValid(tplId) ? await BankTemplate.findOne({ _id: tplId, cid: u.cid }).select("ok name").lean() : null;
+    if (!t) throw new HttpError(404, "Bank format not found");
+    if (!t.ok) throw new HttpError(409, `The bank format "${t.name}" was changed and is waiting for a second person's approval.`);
+  }
   const t = await new SignJWT({ p: "bankfile", b: String(b._id), t: tplId ?? "" }).setProtectedHeader({ alg: "HS256" }).setSubject(String(u._id)).setExpirationTime(`${LINK_MINUTES}m`).sign(fileKey());
   return { url: `/api/batches/${b._id}/file?t=${encodeURIComponent(t)}`, minutes: LINK_MINUTES };
 }
@@ -510,8 +515,10 @@ export async function bankFile(u: SessionUser, id: string, token: string) {
   const b = await batchFor(u, id);
   await assertFileRights(u, b);
   requireMfa(u);
+  if (b.st !== "released") throw new HttpError(409, "The bank file is made only from a released batch.");
   const tpl: A = claims.t ? await BankTemplate.findOne({ _id: claims.t, cid: u.cid }).lean() : null;
-  const lines = await batchLines(b);
+  if (claims.t && !tpl?.ok) throw new HttpError(409, "This bank format was changed and is waiting for approval. Ask for a new link once it is approved.");
+  const lines = await batchLines(b, "released"); // only lines still open: paid or failed ones never go to the bank again
   const columns: Column[] = tpl?.columns?.length ? tpl.columns : DEFAULT_COLUMNS;
   const file = await writeFile(tpl ?? { format: "xlsx" }, columns.map((c) => c.header), fillRows(columns, lines));
   await Batch.updateOne({ _id: b._id }, { $set: { tpl: tpl?._id } });
