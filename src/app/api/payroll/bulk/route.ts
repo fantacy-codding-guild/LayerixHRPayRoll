@@ -8,6 +8,7 @@ import { audit } from "@/lib/audit";
 import { layout, mailOn, sendBatch } from "@/lib/mail";
 import { monthName } from "@/lib/fmt";
 import { assertSlipsFree, syncSlips } from "@/lib/payables";
+import { claimInSalaryMsg, claimLikeEarnings } from "@/lib/separation";
 
 // Apply publish / credited / PF-deposited / dates to ALL payslips of a month
 export const POST = handler(async (req: Request) => {
@@ -21,6 +22,10 @@ export const POST = handler(async (req: Request) => {
   // people who are about to see their payslip for the first time
   if (set.pub !== undefined || set.paid !== undefined || set.payDate !== undefined)
     await assertSlipsFree((await Payslip.find({ cid: u.cid, m }).select("_id").lean()).map((s: { _id: unknown }) => s._id));
+  if (set.pub === true) { // publishing pays these: refuse if any payslip carries a claim as a salary earning
+    const bad = (await Payslip.find({ cid: u.cid, m, pub: { $ne: true } }).select("ex").lean()).flatMap((s: { ex?: { n: string; t: string }[] }) => claimLikeEarnings(s.ex));
+    if (bad.length) throw new HttpError(400, claimInSalaryMsg([...new Set(bad)]));
+  }
   const fresh = set.pub === true ? await Payslip.find({ cid: u.cid, m, pub: { $ne: true } }).select("uid").lean() : [];
   const r = await Payslip.updateMany({ cid: u.cid, m }, { $set: set });
   await syncSlips(u.cid, { m }, u);

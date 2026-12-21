@@ -36,6 +36,7 @@ const P = {
   a: mk("Staff Alpha", { bank: "SBI", acc: enc("123456789012"), ifsc: "SBIN0000001" }),
   b: mk("Staff Beta", { bank: "HDFC", acc: enc("998877665544"), ifsc: "HDFC0000001" }),
   c: mk("Staff Gamma"),
+  far: mk("Delhi Finance", { role: "fin", bscope: ["Delhi"] }), // finance for another branch only
 };
 await C("companies").insertOne({ _id: cid, name: "E2E Payables Co", weeklyOff: [0], salaryDay: 1, mail: { invite: false, published: false, approvals: false }, policy: { claimDays: 30, billAbove: 500, loanMultiple: 3, loanMonths: 24 } });
 await C("users").insertMany(Object.values(P));
@@ -212,7 +213,39 @@ try {
   p = await payOf(oldIn._id);
   check("finance settles the old batch; the item and its payable are paid", r.status === 200 && q.st === "paid" && p.status === "paid" && p.utr === "OLDUTR22", `${r.status} ${r.j.error ?? ""} ${p?.status}`);
 
-  console.log("\n[10] The Payments screen loads");
+  console.log("\n[10] Claims are never paid inside salary; paid and pending are kept apart");
+  r = await call(P.hr, "PUT", "/api/settings", { components: [{ k: "trv_reimb", n: "Travel reimbursement", t: "e" }] });
+  check("a pay component named like a reimbursement is refused", r.status === 400 && /paid separately/.test(r.j.error), `${r.status} ${r.j.error}`);
+  r = await call(P.hr, "PUT", "/api/settings", { components: [{ k: "conv", n: "Conveyance allowance", t: "e" }, { k: "rec", n: "Excess claim recovered", t: "d" }] });
+  check("a real allowance, and a deduction that mentions a claim, are fine", r.status === 200, `${r.status} ${r.j.error ?? ""}`);
+  const sc = { _id: new ObjectId(), cid, uid: P.c._id, m: month, wd: 26, lop: 0, cl: 0, ml: 0, basic: 20000, gross: 20000, net: 20000, payDate: today, paid: false, pub: false, __v: 0, ex: [] };
+  await C("payslips").insertOne(sc);
+  r = await call(P.hr, "PUT", `/api/payroll/${sc._id}`, { ex: [{ n: "Expense claim", t: "e", a: 1200 }] });
+  check("typing a claim onto a payslip as an earning is refused", r.status === 400 && /paid separately/.test(r.j.error), `${r.status} ${r.j.error}`);
+  await C("payslips").updateOne({ _id: sc._id }, { $set: { ex: [{ n: "Expense claim", t: "e", a: 1200 }] } }); // an old payslip that already has one
+  r = await call(P.hr, "PUT", `/api/payroll/${sc._id}`, { pub: true });
+  check("...and a payslip that already carries one can't be published", r.status === 400 && !(await payOf(sc._id)), `${r.status}`);
+  r = await call(P.hr, "POST", "/api/payroll/bulk", { m: month, pub: true });
+  check("...nor published with the whole month", r.status === 400 && (await C("payslips").findOne({ _id: sc._id })).pub !== true, `${r.status} ${r.j.error ?? ""}`);
+  r = await call(P.hr, "GET", "/api/payables");
+  const pa = r.j.people?.find((x) => x.uid === String(P.a._id));
+  check("per person, salary and claims are separate totals (Alpha: salary paid 40,000; claims paid 1,200)", pa?.salary.paid === 40000 && pa?.claims.paid === 1200 && pa?.salary.pending === 0, JSON.stringify(pa));
+  const pb = r.j.people?.find((x) => x.uid === String(P.b._id));
+  check("Beta: loan pending 3,000 kept apart from salary pending 30,000", pb?.claims.pending === 3000 && pb?.salary.pending === 30000, JSON.stringify(pb));
+  r = await call(P.a, "GET", "/api/payables/mine");
+  check("an employee sees their own salary and claims apart, paid and pending apart", r.status === 200 && r.j.split.salary.paid === 40000 && r.j.split.claims.paid === 1200 && r.j.recent.every((x) => !("acc" in x)), JSON.stringify(r.j.split));
+  r = await call(P.c, "GET", "/api/payables/mine");
+  check("...and only their own", r.status === 200 && r.j.recent.every((x) => x.label !== "Salary " && !/Staff Alpha/.test(JSON.stringify(x))) && r.j.split.salary.paid === 0, JSON.stringify(r.j.split));
+
+  console.log("\n[11] Reach and own payments");
+  r = await call(P.far, "GET", "/api/payables");
+  check("finance for another branch sees no payments and no batches of this one", r.status === 200 && r.j.items.length === 0 && r.j.batches.length === 0, `${r.status} items=${r.j.items?.length} batches=${r.j.batches?.length}`);
+  r = await call(P.far, "GET", "/api/batches");
+  check("...the batch list too", r.status === 200 && r.j.items.length === 0, `${r.status} ${r.j.items?.length}`);
+  r = await call(P.hr, "POST", "/api/payables/hold", { ids: [String(own.insertedId)], hold: true, reason: "my own" });
+  check("nobody can hold or unhold their own payment", r.status === 403, `${r.status}`);
+
+  console.log("\n[12] The Payments screen loads");
   const page = await fetch(BASE + "/hr/payments", { headers: { cookie: `sid=${await token(P.hr)}` } });
   check("/hr/payments renders for HR", page.status === 200, `${page.status}`);
   r = await call(P.hr, "GET", "/api/payables");

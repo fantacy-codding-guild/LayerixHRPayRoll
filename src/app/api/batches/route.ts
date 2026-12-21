@@ -1,10 +1,9 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { Batch } from "@/lib/models";
-import { handler, body, ok, HttpError } from "@/lib/api";
+import { handler, body, ok } from "@/lib/api";
 import { requireUser } from "@/lib/auth";
 import { oidZ } from "@/lib/validate";
-import { MODES, payRights, prepareBatch } from "@/lib/payables";
+import { MODES, prepareBatch, visibleBatches } from "@/lib/payables";
 
 // Maker step: approved payables -> a prepared batch (finance is emailed totals and a link, never bank details)
 export const POST = handler(async (req: Request) => {
@@ -17,6 +16,5 @@ export const POST = handler(async (req: Request) => {
 export const GET = handler(async () => {
   const u = await requireUser();
   await db();
-  if (!(await payRights(u)).view) throw new HttpError(403, "Not allowed");
-  return ok({ items: await Batch.find({ cid: u.cid }).sort({ no: -1 }).limit(50).lean() });
+  return ok({ items: await visibleBatches(u, 50) });
 });

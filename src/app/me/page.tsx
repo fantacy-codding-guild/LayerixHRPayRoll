@@ -69,6 +69,8 @@ export default function Overview() {
         <Card><Empty title="No payslips yet" text="Your payslips appear here as soon as HR publishes them." /></Card>
       )}
 
+      <MyPayments />
+
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
         <Card className="lg:col-span-2" flush title="Recent payslips" right={<Link href="/me/payslips" className="text-sm font-medium text-brand-600 hover:text-brand-700">View all</Link>}>
           {slips.slice(0, 3).map((s) => (
@@ -92,5 +94,37 @@ export default function Overview() {
         </Card>
       </div>
     </>
+  );
+}
+
+/** Salary and claims are paid separately: two boxes, each with paid and pending, so nothing looks (or is) paid twice. */
+function MyPayments() {
+  const { data } = useApi<Any>("/api/payables/mine");
+  if (!data || !data.recent.length) return null;
+  const box = (title: string, sp: { pending: number; paid: number }, tone: string) => (
+    <div className="rounded-lg border border-slate-200 p-4">
+      <p className={`font-serif text-sm font-semibold ${tone}`}>{title}</p>
+      <dl className="mt-2 grid grid-cols-2 gap-2 text-sm">
+        <div><dt className="text-xs text-slate-500">Paid</dt><dd className="font-semibold tabular-nums text-accent-700">{inr(sp.paid)}</dd></div>
+        <div><dt className="text-xs text-slate-500">Pending</dt><dd className="font-semibold tabular-nums text-gold-700">{inr(sp.pending)}</dd></div>
+      </dl>
+    </div>
+  );
+  return (
+    <Card className="mt-6" title="My payments" subtitle="Claims and reimbursements are paid separately from salary, never added to your payslip.">
+      <div className="grid gap-4 sm:grid-cols-2">
+        {box("Salary", data.split.salary, "text-brand-800")}
+        {box("Claims, reimbursements and loans", data.split.claims, "text-plum-700")}
+      </div>
+      <ul className="mt-4 divide-y divide-slate-100 text-sm">
+        {data.recent.slice(0, 6).map((r: Any) => (
+          <li key={r.id} className="flex items-center gap-3 py-2">
+            <span className="flex-1 text-slate-700">{r.label}</span>
+            <Badge tone={r.status === "paid" ? "green" : r.status === "held" ? "amber" : "slate"}>{r.status === "paid" ? `Paid ${fmtDate(r.paidOn)}` : r.status === "held" ? "On hold" : "Pending"}</Badge>
+            <span className="w-24 text-right font-medium tabular-nums">{inr(r.amount)}</span>
+          </li>
+        ))}
+      </ul>
+    </Card>
   );
 }

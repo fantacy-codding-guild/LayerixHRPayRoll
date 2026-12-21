@@ -9,6 +9,7 @@ import { addMonths, isDate, todayIST } from "./dates";
 import { layout, sendBatch, sendMail } from "./mail";
 import { loadActor, reachFilter, targetOf } from "./org";
 import { can, type Actor, type Perm } from "./permissions";
+import { splitByPerson } from "./separation";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type A = any;
@@ -164,7 +165,39 @@ export async function listPayables(u: SessionUser, f: { status?: string; source?
   });
   const totals: Record<string, { n: number; amt: number }> = {};
   for (const r of items) { const t = (totals[r.status] ??= { n: 0, amt: 0 }); t.n++; t.amt += r.amount; }
-  return { items, totals };
+  const people = splitByPerson(items.map((r, i) => ({ ...r, uid: String(rows[i].uid) })));
+  return { items, totals, people };
+}
+
+/**
+ * Batches this person may see: all of them with company-wide payable.view; otherwise only batches whose every
+ * payment belongs to someone in their reach (a branch-only finance user never sees another branch's batch totals).
+ */
+export async function visibleBatches(u: SessionUser, limit = 40) {
+  const actor = await loadActor(u);
+  if (!actor.grants.some((x) => x.perms.includes("payable.view"))) throw new HttpError(403, "Not allowed");
+  const select = "no items total by bn st ref on at pbn pat ledger mode source rbn rat why paidN failN paidTotal";
+  const reach = reachFilter(actor, "payable.view");
+  if (!Object.keys(reach).length) return Batch.find({ cid: u.cid }).sort({ no: -1 }).limit(limit).select(select).lean();
+  const mine = new Set((await User.find({ cid: u.cid, ...reach }).select("_id").lean()).map((x: A) => String(x._id)));
+  const rows: A[] = await Payable.find({ cid: u.cid, batchId: { $exists: true, $ne: null } }).select("batchId uid").lean();
+  const ok = new Map<string, boolean>();
+  for (const r of rows) { const k = String(r.batchId); ok.set(k, (ok.get(k) ?? true) && mine.has(String(r.uid))); }
+  const ids = [...ok].filter(([, v]) => v).map(([k]) => new Types.ObjectId(k));
+  return Batch.find({ cid: u.cid, _id: { $in: ids } }).sort({ no: -1 }).limit(limit).select(select).lean();
+}
+
+/** An employee's own payments: salary and claims kept apart, paid and pending kept apart. No bank details. */
+export async function myPayables(u: SessionUser) {
+  const rows: A[] = await Payable.find({ cid: u.cid, uid: u._id, status: { $ne: "cancelled" } }).sort({ createdAt: -1 }).limit(200).lean();
+  const [me] = splitByPerson(rows.map((r) => ({ uid: String(r.uid), source: r.source, status: r.status, amount: r.amount })));
+  return {
+    split: me ?? { salary: { pending: 0, paid: 0 }, claims: { pending: 0, paid: 0 } },
+    recent: rows.slice(0, 12).map((r) => ({
+      id: String(r._id), source: r.source, kind: SOURCE_LABEL[r.source] ?? r.source, label: r.label, amount: r.amount,
+      status: r.status === "paid" ? "paid" : r.status === "held" ? "held" : "pending", paidOn: r.paidOn, dueDate: r.dueDate, utr: r.status === "paid" ? r.utr : undefined,
+    })),
+  };
 }
 
 // ---------------- batches ----------------
@@ -340,6 +373,7 @@ export async function holdPayables(u: SessionUser, ids: string[], hold: boolean,
   const g = await gate(u, "payment.prepare");
   const rows: A[] = await Payable.find({ _id: { $in: ids }, cid: u.cid }).select("uid status").lean();
   if (rows.length !== new Set(ids).size) throw new HttpError(404, "Some payments were not found. Reload the list.");
+  if (rows.some((p) => String(p.uid) === String(u._id))) throw new HttpError(403, "You can't hold or release your own payment. Ask someone else in finance.");
   const emps = new Map((await User.find({ _id: { $in: rows.map((p) => p.uid) } }).select("mgr branchId deptId teamId branch dept").lean()).map((e: A) => [String(e._id), e]));
   if (rows.some((p) => !g.ok(emps.get(String(p.uid))))) throw new HttpError(403, "Some of these payments are outside what you can manage.");
   const from = hold ? "approved" : "held", to = hold ? "held" : "approved";

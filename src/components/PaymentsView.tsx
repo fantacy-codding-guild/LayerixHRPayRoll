@@ -15,6 +15,7 @@ const TABS = [
   { k: "held", label: "On hold" },
   { k: "inflight", label: "In batches" },
   { k: "paid", label: "Paid" },
+  { k: "people", label: "By person" },
 ] as const;
 type Tab = (typeof TABS)[number]["k"];
 const SOURCES = [["", "All"], ["salary", "Salary"], ["expense", "Expenses"], ["reimbursement", "Reimbursements"], ["loan", "Loans"]] as const;
@@ -88,7 +89,7 @@ export default function PaymentsView() {
               <button key={x.k} role="tab" aria-selected={tab === x.k} onClick={() => { setTab(x.k); setSel(new Set()); }}
                 className={`rounded-md px-3 py-1.5 text-sm font-medium ${tab === x.k ? "bg-white text-brand-800 shadow-sm" : "text-slate-500 hover:text-slate-800"}`}>
                 {x.label}
-                <span className="ml-1.5 text-xs tabular-nums text-slate-400">{x.k === "inflight" ? sum("batched", "released").n : sum(x.k).n}</span>
+                {x.k !== "people" && <span className="ml-1.5 text-xs tabular-nums text-slate-400">{x.k === "inflight" ? sum("batched", "released").n : sum(x.k).n}</span>}
               </button>
             ))}
           </div>
@@ -100,12 +101,13 @@ export default function PaymentsView() {
           </div>
         </div>
 
-        {pickable.length > 0 && (
+        {tab === "people" && <People rows={data?.people ?? []} />}
+        {tab !== "people" && pickable.length > 0 && (
           <label className="flex items-center gap-3 border-b border-slate-100 bg-slate-50/60 px-5 py-2 text-xs font-medium text-slate-500">
             <input type="checkbox" checked={allOn} onChange={toggleAll} className="h-4 w-4 rounded border-slate-300 text-brand-600" /> Select all shown
           </label>
         )}
-        <ul>
+        <ul hidden={tab === "people"}>
           {shown.map((i) => (
             <li key={i.id} className={`flex items-start gap-3 border-b border-slate-100 px-5 py-3 last:border-0 hover:bg-brand-50/40 ${sel.has(i.id) ? "bg-brand-50/60" : ""}`}>
               {selectable(i)
@@ -134,7 +136,7 @@ export default function PaymentsView() {
             </li>
           ))}
         </ul>
-        {data && !shown.length && <Empty title={tab === "approved" ? "Nothing waiting to be paid" : "Nothing here"} text={tab === "approved" ? "Approved claims, loans and published salaries appear here." : undefined} />}
+        {data && tab !== "people" && !shown.length && <Empty title={tab === "approved" ? "Nothing waiting to be paid" : "Nothing here"} text={tab === "approved" ? "Approved claims, loans and published salaries appear here." : undefined} />}
         {!data && !err && <p className="px-5 py-10 text-center text-sm text-slate-400">Loading payments…</p>}
       </Card>
 
@@ -163,6 +165,44 @@ export default function PaymentsView() {
         {data && !data.batches.length && <Empty title="No batches yet" text="Select payments above and prepare a batch." />}
       </Card>
     </>
+  );
+}
+
+/** Salary and claims side by side, paid and pending apart: a claim never sits inside salary, so nothing is paid twice. */
+function People({ rows }: { rows: Any[] }) {
+  if (!rows.length) return <Empty title="No payments yet" />;
+  const tot = rows.reduce((a, p) => ({ sp: a.sp + p.salary.pending, sd: a.sd + p.salary.paid, cp: a.cp + p.claims.pending, cd: a.cd + p.claims.paid }), { sp: 0, sd: 0, cp: 0, cd: 0 });
+  const cell = (n: number, tone = "") => <td className={`px-4 py-2.5 text-right tabular-nums ${n ? tone : "text-slate-300"}`}>{n ? inr(n) : "–"}</td>;
+  return (
+    <div className="overflow-x-auto">
+      <p className="px-5 pt-3 text-xs text-slate-500">Claims, reimbursements and loans are paid separately from salary and never added to a payslip, so the same amount can&apos;t be paid twice. Pending = approved, on hold or in a batch not yet settled.</p>
+      <table className="mt-2 w-full text-sm">
+        <thead>
+          <tr className="border-y border-slate-100 bg-slate-50/60 text-xs text-slate-500">
+            <th rowSpan={2} className="px-5 py-2 text-left font-medium">Employee</th>
+            <th colSpan={2} className="border-l border-slate-100 px-4 pt-2 text-center font-semibold text-brand-800">Salary</th>
+            <th colSpan={2} className="border-l border-slate-100 px-4 pt-2 text-center font-semibold text-plum-700">Claims, reimbursements, loans</th>
+          </tr>
+          <tr className="border-b border-slate-100 bg-slate-50/60 text-xs text-slate-500">
+            <th className="border-l border-slate-100 px-4 pb-2 text-right font-medium">Pending</th><th className="px-4 pb-2 text-right font-medium">Paid</th>
+            <th className="border-l border-slate-100 px-4 pb-2 text-right font-medium">Pending</th><th className="px-4 pb-2 text-right font-medium">Paid</th>
+          </tr>
+        </thead>
+        <tbody>
+          {rows.map((p) => (
+            <tr key={p.uid} className="border-b border-slate-100 hover:bg-brand-50/40">
+              <td className="px-5 py-2.5"><span className="font-medium text-slate-900">{p.who ?? "Unknown"}</span> <span className="text-xs text-slate-400">{p.eid}</span></td>
+              {cell(p.salary.pending, "text-gold-700")}{cell(p.salary.paid, "text-accent-700")}{cell(p.claims.pending, "text-gold-700")}{cell(p.claims.paid, "text-accent-700")}
+            </tr>
+          ))}
+        </tbody>
+        <tfoot>
+          <tr className="bg-slate-50/60 font-semibold text-slate-900">
+            <td className="px-5 py-2.5">Total</td>{cell(tot.sp)}{cell(tot.sd)}{cell(tot.cp)}{cell(tot.cd)}
+          </tr>
+        </tfoot>
+      </table>
+    </div>
   );
 }
 

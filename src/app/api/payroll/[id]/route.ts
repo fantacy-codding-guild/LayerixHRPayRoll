@@ -9,6 +9,7 @@ import { audit } from "@/lib/audit";
 import { APP_URL, layout, mailOn, sendMail } from "@/lib/mail";
 import { monthName } from "@/lib/fmt";
 import { assertSlipsFree, syncSlips } from "@/lib/payables";
+import { claimInSalaryMsg, claimLikeEarnings } from "@/lib/separation";
 
 export const PUT = handler(async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
   const u = await requireHr();
@@ -27,6 +28,9 @@ export const PUT = handler(async (req: Request, { params }: { params: Promise<{ 
   if (s.pub && willPub && (changed || recalc || sync)) throw new HttpError(400, "Unpublish this payslip before changing amounts");
   if (locked && (changed || recalc || sync || (d.pub !== undefined && d.pub !== s.pub))) throw new HttpError(423, `${s.m} is locked. Unlock it to change amounts or publishing.`);
 
+  // a claim typed in as a salary earning would be paid twice (once here, once through Payments)
+  const claimy = claimLikeEarnings(d.ex ?? (willPub && !s.pub ? s.ex : []) ?? []);
+  if (claimy.length) throw new HttpError(400, claimInSalaryMsg(claimy));
   if (d.paid !== undefined && !!d.paid !== !!s.paid) requireMfa(u); // marking salary credited releases money
   await assertSlipsFree([s._id]); // a salary inside a payment batch is frozen until the batch is done
   const wasPub = s.pub;
