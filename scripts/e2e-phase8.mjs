@@ -72,6 +72,11 @@ try {
   console.log("\n[2] mobile sign-in and tokens (8.1)");
   r = await call("POST", "/api/auth/token", { body: { email: P.emp.email, password: "wrong-one-1", device: { name: "Ravi's Pixel", platform: "android" } } });
   check("wrong password -> 401", r.status === 401);
+  r = await call("POST", "/api/auth/token", { body: { email: P.hr.email, password: "wrong-one-1", device: { name: "HR phone" } } });
+  check("HR with a wrong password: the usual 401, nothing about the app", r.status === 401);
+  r = await call("POST", "/api/auth/token", { body: { email: P.hr.email, password: "Phone-Passw0rd!", device: { name: "HR phone" } } });
+  check("HR can't sign in to the phone app (website only) -> 403", r.status === 403 && /website/i.test(r.j.error ?? "") && !r.j.access, `status ${r.status}`);
+  check("  and no phone was registered for HR", (await C("devices").countDocuments({ uid: P.hr._id })) === 0);
   r = await call("POST", "/api/auth/token", { body: { email: P.emp.email, password: "Phone-Passw0rd!", device: { name: "Ravi's Pixel", platform: "android" } } });
   const t1 = r.j;
   check("sign-in returns access + refresh + device", r.status === 200 && t1.access && /^[0-9a-f]{24}\.[\w-]{43}$/.test(t1.refresh) && t1.expiresIn === 900, JSON.stringify(r.j).slice(0, 120));
