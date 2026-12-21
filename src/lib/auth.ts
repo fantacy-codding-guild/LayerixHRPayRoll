@@ -10,7 +10,7 @@ const key = () => new TextEncoder().encode(process.env.JWT_SECRET);
 const COOKIE = "sid";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type SessionUser = { _id: any; cid: any; role: "hr" | "md" | "emp" | "fin"; name: string; email: string; dept?: string; branch?: string; mscope?: string; bscope?: string[]; fin?: boolean; seeSal?: boolean; mgr?: any; tv?: number; branchId?: any; deptId?: any; teamId?: any; mfaOk?: boolean; did?: string };
+export type SessionUser = { _id: any; cid: any; role: "hr" | "md" | "emp" | "fin"; name: string; email: string; dept?: string; branch?: string; mscope?: string; bscope?: string[]; fin?: boolean; seeSal?: boolean; mgr?: any; tv?: number; branchId?: any; deptId?: any; teamId?: any; mfaOk?: boolean; did?: string; mfaNeeded?: boolean };
 
 // The session check used to hit the database on every request. A 20-second cache removes most of that load
 // (the free MongoDB tier is capped at about 100 operations/second). Password change or exit takes effect within 20 s.
@@ -51,11 +51,14 @@ export async function getUser(): Promise<SessionUser | null> {
     const u = await User.findById(payload.sub).select("cid role name email active exited tv dept branch mscope bscope fin seeSal mgr branchId deptId teamId").lean();
     if (payload.p) return null; // a two-step ticket is never a session
     // a company suspended by the platform (Phase 7.8) has no working sessions
-    const susp = u ? await Company.exists({ _id: u.cid, "suspended.at": { $exists: true } }) : null;
-    const ok = u && !susp && u.active && !u.exited && (u.tv ?? 0) === ((payload.tv as number) ?? 0);
+    const co = u ? await Company.findById(u.cid).select("suspended mfaRequired").lean<{ suspended?: { at?: Date }; mfaRequired?: boolean }>() : null;
+    const ok = u && !co?.suspended?.at && u.active && !u.exited && (u.tv ?? 0) === ((payload.tv as number) ?? 0);
     // a phone's access token (Phase 8.1) dies with its device: revocation reaches every server within the 5 s cache
     const live = !payload.did || (await deviceLive(String(payload.did)));
-    const out = ok && live ? ({ ...u, mfaOk: payload.mfa === true, did: payload.did ? String(payload.did) : undefined } as SessionUser) : null;
+    // Phase 9: where the company requires it, staff without a two-step session may only set two-step login up
+    const staff = !!u && (u.role === "hr" || u.role === "fin" || u.role === "md" || !!u.fin);
+    const mfaNeeded = !!co?.mfaRequired && staff && payload.mfa !== true;
+    const out = ok && live ? ({ ...u, mfaOk: payload.mfa === true, did: payload.did ? String(payload.did) : undefined, mfaNeeded } as SessionUser) : null;
     if (out) await ensureKey(out.cid); // the company's data key (Phase 7.4), loaded before any route writes a secret
     if (cache.size > 5000) cache.clear();
     cache.set(t, { u: out, exp: Date.now() + (payload.did ? 5_000 : 20_000) });
@@ -65,9 +68,13 @@ export async function getUser(): Promise<SessionUser | null> {
   }
 }
 
-export async function requireUser(role?: "hr" | "md" | "emp") {
+export const MFA_REQUIRED_MSG = "Your company requires two-step login for HR, Finance and the owner. Set it up under Security, then sign in again with your code.";
+
+/** `enroll`: the few routes that must work before two-step login is set up (its own setup, who am I). */
+export async function requireUser(role?: "hr" | "md" | "emp", o: { enroll?: boolean } = {}) {
   const u = await getUser();
   if (!u) throw new HttpError(401, "Please log in");
+  if (u.mfaNeeded && !o.enroll) throw new HttpError(403, MFA_REQUIRED_MSG);
   if (role && u.role !== role) throw new HttpError(403, "Not allowed");
   return u;
 }

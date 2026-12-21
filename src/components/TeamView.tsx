@@ -7,7 +7,7 @@ import { inr, monthName } from "@/lib/fmt";
 
 // Month overview of a team (manager) or the whole company (HR). Click a person to see or fill their days.
 export default function TeamView({ hr }: { hr: boolean }) {
-  const [m, setM] = useState(new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 7));
+  const [m, setM] = useState(() => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 7)); // this IST month, read once
   const { data, err } = useApi<Any>(`/api/attendance/summary?m=${m}`);
   const [pick, setPick] = useState<Any>(null);
   const rows: Any[] = data?.rows ?? [];

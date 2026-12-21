@@ -229,7 +229,7 @@ try {
   er = await fetch(BASE + "/api/company/export", { headers: { cookie: hrSid } });
   let ex = null;
   try { ex = JSON.parse(gunzipSync(Buffer.from(await er.arrayBuffer())).toString("utf8")); } catch (e) { ex = { err: String(e) }; }
-  check("export downloads as gzipped JSON", er.status === 200 && ex?.format === "layerix-export/1", `status ${er.status} ${JSON.stringify(ex).slice(0, 120)}`);
+  check("export downloads as gzipped JSON", er.status === 200 && ex?.format === "layerix-export/2" && ex.collections?.users?.[0]?._id?.$oid, `status ${er.status} ${JSON.stringify(ex).slice(0, 120)}`);
   const xe = ex?.collections?.users?.find((x) => x.email === oldEmp.email);
   check("bank number and PAN readable in the export", xe?.acc === "444455556666" && xe?.pan === "ABCDE1234F", JSON.stringify(xe ?? {}).slice(0, 160));
   check("no password hashes, two-step secrets or data key", !ex?.collections?.users?.some((x) => "pw" in x || "mfa" in x) && !("dek" in (ex?.collections?.companies?.[0] ?? { dek: 1 })));
@@ -248,6 +248,30 @@ try {
   check("asking twice -> 409", r.status === 409);
   r = await del("DELETE", null, newSid);
   check("cancelled", r.status === 200 && !(await C("companies").findOne({ _id: co._id })).deletion);
+  // --- Phase 9: two-step login required for HR, Finance and the owner -----------------------------------------------
+  {
+    const put = (path, b, cookie) => fetch(BASE + path, { method: "PUT", headers: { "content-type": "application/json", cookie }, body: JSON.stringify(b) });
+    const plainHr = await sid(oldHr, false), codeHr = await sid(oldHr, true), emp = await sid(oldEmp, false);
+    let x = await put("/api/settings/security", { mfaRequired: true }, plainHr);
+    check("required two-step login: can't be switched on without a code session", x.status === 403, `status ${x.status}`);
+    x = await put("/api/settings/security", { mfaRequired: true }, codeHr);
+    check("required two-step login: switched on from a code session", x.status === 200, `status ${x.status}`);
+    check("  and the change is audited", !!(await C("audits").findOne({ cid: oldCid, e: "settings", sm: /required/ })));
+    let g = await get("/api/employees", plainHr);
+    check("HR without a code session is stopped everywhere else", g.status === 403 && /two-step/i.test(g.j.error ?? ""), `status ${g.status}`);
+    g = await get("/api/auth/mfa", plainHr);
+    check("  but can still open two-step set-up", g.status === 200, `status ${g.status}`);
+    let pg = await fetch(BASE + "/hr", { redirect: "manual", headers: { cookie: plainHr } });
+    check("  and HR pages send them to /setup-mfa", pg.status >= 300 && pg.status < 400 && /\/setup-mfa/.test(pg.headers.get("location") ?? ""), `status ${pg.status} ${pg.headers.get("location")}`);
+    g = await get("/api/employees", codeHr);
+    check("HR with a code session works as before", g.status === 200, `status ${g.status}`);
+    g = await get("/api/me", emp);
+    check("ordinary employees are not affected", g.status === 200, `status ${g.status}`);
+    x = await put("/api/settings/security", { mfaRequired: false }, codeHr);
+    g = await get("/api/employees", plainHr);
+    check("made optional again: HR without a code works", x.status === 200 && g.status === 200, `status ${x.status}/${g.status}`);
+  }
+
   r = await pf(co._id, { action: "hold", reason: "Tax inquiry (e2e)" });
   check("operator puts the company on legal hold", r.status === 200);
   r = await del("POST", { confirm: "Signup E2E Pvt Ltd" }, newSid);

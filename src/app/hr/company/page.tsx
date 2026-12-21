@@ -1,4 +1,5 @@
 "use client";
+import { MfaPolicyCard } from "@/components/MfaPolicyCard";
 import { FormEvent, useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { Btn, Card, Msg, PageHeader } from "@/components/ui";
@@ -36,6 +37,7 @@ export default function CompanyPage() {
         <div className="mt-6"><Btn>Save company details</Btn></div>
       </form>
       <div className="mt-8"><BrandingCard /></div>
+      <div className="mt-8"><MfaPolicyCard /></div>
       <div className="mt-8"><DataCard companyName={String(co.name ?? "")} /></div>
     </>
   );

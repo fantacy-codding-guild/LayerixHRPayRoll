@@ -26,10 +26,19 @@ export const siteZ = z.object({
 });
 const s = (v: unknown) => (v ? String(v) : null);
 
-/** The people a location is for, as a permission target (no id, so only unit and manager grants match). */
+/**
+ * The people a location is for, as a permission target (no person id, so only unit and manager grants match).
+ * A unit is matched by id when the location has one; the name is used only for locations saved without an id
+ * (companies still on the old organisation, whose managers' grants are by name). Names aren't unique (two branches
+ * can each have a "Sales" department), so an id-based location must never match by name.
+ */
 export function siteTarget(x: A): Target {
   if (x.scope === "company") return {};
-  return { branchId: s(x.branchId), branch: x.branch ?? null, deptId: s(x.deptId), dept: x.dept ?? null, teamId: s(x.teamId), mgr: s(x.mgr) };
+  return {
+    branchId: s(x.branchId), branch: x.branchId ? null : x.branch ?? null,
+    deptId: s(x.deptId), dept: x.deptId ? null : x.dept ?? null,
+    teamId: s(x.teamId), mgr: s(x.mgr),
+  };
 }
 /** Company scope needs a company-wide grant: a target with no fields is covered by nothing narrower. */
 export const canSite = (actor: Actor, x: A) => can(actor, PERM, siteTarget(x)) && (x.scope !== "company" || actor.grants.some((g) => g.perms.includes(PERM) && g.scope === "company"));
@@ -37,6 +46,9 @@ export const canSite = (actor: Actor, x: A) => can(actor, PERM, siteTarget(x)) &
 /** The same key the choice list uses, so editing a location preselects its group. */
 export const choiceKey = (x: A) =>
   x.scope === "company" ? "company:" : x.scope === "mgr" ? `mgr:${x.mgr}` : `${x.scope}:${s(x.branchId ?? x.deptId ?? x.teamId) ?? x.branch ?? x.dept ?? ""}`;
+
+/** Per-person allowance, so one manager can't use up the company's room; company-wide HR has its own larger one. */
+export const SITE_CAP = { person: 25, managers: 400, company: 500 }; // managers together stop at 400: HR always has room
 
 /** What this person may pick when adding a location. */
 export async function choicesFor(actor: Actor, cid: unknown): Promise<Choice[]> {
@@ -62,8 +74,9 @@ export async function choicesFor(actor: Actor, cid: unknown): Promise<Choice[]> 
     if (u.field === "branchId") { const b = branches.find((x) => String(x._id) === u.value); add({ scope: "branch", unitId: u.value, name: b?.name, label: `Branch: ${b?.name ?? "mine"}` }); }
     else if (u.field === "deptId") { const d = depts.find((x) => String(x._id) === u.value); add({ scope: "dept", unitId: u.value, name: d?.name, label: `Department: ${d?.name ?? "mine"}` }); }
     else if (u.field === "teamId") { const t = teams.find((x) => String(x._id) === u.value); add({ scope: "team", unitId: u.value, name: t?.name, label: `Team: ${t?.name ?? "mine"}` }); }
-    else if (u.field === "branch") { const b = branches.find((x) => x.name === u.value); add({ scope: "branch", unitId: b ? String(b._id) : undefined, name: u.value, label: `Branch: ${u.value}` }); }
-    else if (u.field === "dept") { const d = depts.find((x) => x.name === u.value); add({ scope: "dept", unitId: d ? String(d._id) : undefined, name: u.value, label: `Department: ${u.value}` }); }
+    // old-organisation grants are by name: such a manager's locations are saved by name, so their grant covers them
+    else if (u.field === "branch") add({ scope: "branch", name: u.value, label: `Branch: ${u.value}` });
+    else if (u.field === "dept") add({ scope: "dept", name: u.value, label: `Department: ${u.value}` });
   }
   return [...out.values()];
 }
@@ -72,22 +85,29 @@ export async function choicesFor(actor: Actor, cid: unknown): Promise<Choice[]> 
 export async function scopeFields(cid: unknown, scope: SiteScope, unitId: string | undefined, name: string | undefined, actor: Actor) {
   if (scope === "company") return { scope, label: "Everyone" };
   if (scope === "mgr") return { scope, mgr: actor.id, label: "Direct reports" }; // always the person's own reports
+  // by id (checked against this company's units), or, for old-organisation names, by name alone (no id guessed
+  // from the name: names aren't unique)
+  if (!unitId) {
+    const nm = (name ?? "").trim();
+    if (!nm || scope === "team") throw new HttpError(400, "Choose who this location is for");
+    return scope === "branch" ? { scope, branch: nm, label: nm } : { scope, dept: nm, label: nm };
+  }
   const M = scope === "branch" ? Branch : scope === "dept" ? Department : Team;
-  const u: A = unitId ? await M.findOne({ _id: unitId, cid }).select("name").lean().catch(() => null) : name && scope !== "team" ? await M.findOne({ cid, name }).select("name").lean() : null;
-  if (!u && !(name && scope !== "team")) throw new HttpError(400, "Choose who this location is for");
-  const nm = u?.name ?? name;
-  if (scope === "branch") return { scope, branchId: u?._id, branch: nm, label: nm };
-  if (scope === "dept") return { scope, deptId: u?._id, dept: nm, label: nm };
-  return { scope, teamId: u._id, label: nm };
+  const u: A = await M.findOne({ _id: unitId, cid }).select("name").lean().catch(() => null);
+  if (!u) throw new HttpError(400, "Choose who this location is for");
+  if (scope === "branch") return { scope, branchId: u._id, branch: u.name, label: u.name };
+  if (scope === "dept") return { scope, deptId: u._id, dept: u.name, label: u.name };
+  return { scope, teamId: u._id, label: u.name };
 }
 
 /** Locations that apply to this employee: everyone's, their branch's / department's / team's, and their manager's. */
 export function sitesForEmp(cid: unknown, e: A) {
   const or: A[] = [{ scope: "company" }];
+  // id-based locations match by id only; name-based (old organisation) ones by name
   if (e.branchId) or.push({ scope: "branch", branchId: e.branchId });
-  if (e.branch) or.push({ scope: "branch", branch: e.branch });
+  if (e.branch) or.push({ scope: "branch", branchId: { $exists: false }, branch: e.branch });
   if (e.deptId) or.push({ scope: "dept", deptId: e.deptId });
-  if (e.dept) or.push({ scope: "dept", dept: e.dept });
+  if (e.dept) or.push({ scope: "dept", deptId: { $exists: false }, dept: e.dept });
   if (e.teamId) or.push({ scope: "team", teamId: e.teamId });
   if (e.mgr) or.push({ scope: "mgr", mgr: e.mgr });
   return GeoSite.find({ cid, $or: or }).select("name lat lng r").lean<{ name: string; lat: number; lng: number; r: number }[]>();

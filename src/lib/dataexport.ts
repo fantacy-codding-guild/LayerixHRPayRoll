@@ -3,11 +3,15 @@
  * PAN and bank account numbers come out readable (that is the point of a portability export, so the route needs the
  * full-backup permission and a two-step session). Never included: password hashes, two-step secrets and recovery codes,
  * storage passwords, data keys. File contents stay in the company's store; the export lists them (storedfiles).
+ * Records are MongoDB Extended JSON (relaxed): ids and dates keep their types ({"$oid"}, {"$date"}), so the file can be
+ * loaded back with mongoimport or any EJSON reader.
  */
 import { Readable } from "node:stream";
 import { createGzip } from "node:zlib";
 import mongoose from "mongoose";
 import { dec } from "./crypto";
+
+const EJSON = mongoose.mongo.BSON.EJSON;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type A = any;
@@ -31,14 +35,14 @@ export async function exportCompany(cid: unknown, meta: Record<string, unknown>)
   const cols = (await D.listCollections({}, { nameOnly: true }).toArray()).map((c) => c.name)
     .filter((n) => !SKIP.has(n) && !n.startsWith("system.") && !n.startsWith("receipts.")).sort();
   async function* gen() {
-    yield `{"format":"layerix-export/1","exportedAt":${JSON.stringify(new Date())},"meta":${JSON.stringify(meta)},"collections":{`;
+    yield `{"format":"layerix-export/2","exportedAt":${JSON.stringify(new Date())},"meta":${JSON.stringify(meta)},"collections":{`;
     let firstCol = true;
     for (const col of cols) {
       const cur = D.collection(col).find(col === "companies" ? { _id } : { cid: _id });
       let first = true;
       for await (const d of cur) {
         if (first) { yield `${firstCol ? "" : ","}${JSON.stringify(col)}:[`; firstCol = false; first = false; } else yield ",";
-        yield JSON.stringify(clean(col, d));
+        yield EJSON.stringify(clean(col, d), { relaxed: true });
       }
       if (!first) yield "]";
     }

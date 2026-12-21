@@ -18,6 +18,7 @@ export default function Users() {
     try { const j = await api<{ users: Any[]; me: string }>("/api/users"); setUsers(j.users); setMe(j.me); }
     catch (e) { setErr((e as Error).message); }
   }, []);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- loads data on mount; state is set after the request returns
   useEffect(() => { load(); }, [load]);
 
   async function add(e: FormEvent) {

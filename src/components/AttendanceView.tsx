@@ -13,7 +13,7 @@ const STATUS: Record<string, [string, string]> = {
 
 /** mode "self": employee marks own days. mode "fill": manager or HR fills days for `uid` (reason required). */
 export default function AttendanceView({ uid, mode, hr = false }: { uid?: string; mode: "self" | "fill"; hr?: boolean }) {
-  const [m, setM] = useState(new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 7));
+  const [m, setM] = useState(() => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 7)); // this IST month, read once
   const { data, err, reload } = useApi<Any>(`/api/attendance?m=${m}${uid ? `&uid=${uid}` : ""}`);
   const [day, setDay] = useState<string | null>(null);
   const [f, setF] = useState({ s: "P", tin: "", tout: "", why: "" });

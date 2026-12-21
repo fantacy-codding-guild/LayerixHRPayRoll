@@ -29,6 +29,7 @@ export default function Payroll() {
     try { setData(await api(`/api/payroll?m=${m}`)); }
     catch (e) { setMsg({ err: (e as Error).message, ok: "" }); }
   }, [m]);
+  // eslint-disable-next-line react-hooks/set-state-in-effect -- loads data on mount; state is set after the request returns
   useEffect(() => { load(); }, [load]);
 
   async function run(fn: () => Promise<string>) {

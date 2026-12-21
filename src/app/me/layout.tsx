@@ -11,6 +11,7 @@ import { brandFor } from "@/lib/brand";
 export default async function EmpLayout({ children }: { children: React.ReactNode }) {
   const u = await getUser();
   if (!u || u.role !== "emp") redirect("/login");
+  if (u.mfaNeeded) redirect("/setup-mfa"); // employees with finance access, where the company requires two-step login
   await db();
   const actor = await loadActor(u);
   const today = todayIST();

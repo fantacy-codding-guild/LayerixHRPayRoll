@@ -30,6 +30,7 @@ The server **refuses to start** if a required secret is missing or malformed (se
 | `SIGNUP_OPEN` | no | `true` lets anyone sign up a company. Without it only the very first company can (the install's owner). Signup always needs an emailed code; disposable email domains are refused. `ALLOW_MORE_COMPANIES=true` still works as the old name. |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | for open signup in production | Cloudflare Turnstile CAPTCHA on the signup page. In production, open signup stays closed until the secret is set. |
 | `TRUST_PROXY_HOPS` | no | How many proxies in front of the app add to `X-Forwarded-For` (default 1). Rate limits by IP use the address that many entries from the right, so a client can't fake it. `X-Real-IP` wins when present. |
+| `ALERT_WEBHOOK_URL` | recommended in production | Slack, Microsoft Teams or Google Chat incoming-webhook URL. Server errors are posted there with their `ref` code (no personal data: emails, PAN, phone and bank numbers are scrubbed). One post per distinct error every 10 minutes, at most 30 an hour. Errors are always logged as JSON lines either way. |
 | `COOKIE_INSECURE` | no | `1` allows the session cookie over plain HTTP with `next start` (local testing only). |
 | `ALLOW_PRIVATE_STORAGE` | no | `true` lets a company's document storage (NAS / S3) use office-network addresses. Only for a self-hosted install inside that office. Cloud metadata addresses stay blocked. |
 
@@ -38,8 +39,12 @@ Make secrets with `node -e "console.log(require('crypto').randomBytes(32).toStri
 ## Tests
 
 ```bash
-npm test                     # unit tests (permissions, approvals, expenses, two-step codes, startup check)
+npm test                     # unit tests (payroll, PT, permissions, approvals, expenses, dates, keys, GPS, ...)
+npx tsc --noEmit && npx eslint .
 ```
+
+CI (`.github/workflows/ci.yml`) runs type check, lint, unit tests and `npm audit` on every push and pull request, then
+every end-to-end suite against a throwaway MongoDB replica set with fresh random secrets.
 
 The end-to-end suites (`npm run e2e:org`, `e2e:approvals`, `e2e:expenses`, `e2e:phase0`, `e2e:storage`, `e2e:payables`, `e2e:payouts`) need a running server and a **throwaway database whose name ends in `_e2e`**. They refuse to run otherwise and drop that database at the end. Start the server on the test database with mail off:
 
@@ -92,6 +97,14 @@ The image runs the standalone server as a non-root user; secrets come from the e
 ## Leaving: export and deletion
 
 Under HR → Company details → *Your data*, a company-wide administrator can download everything as one gzipped JSON file (readable PAN and bank numbers; needs the full-backup permission and two-step login), and can ask for the company to be deleted. Deletion waits 30 days, can be cancelled until then, and every administrator is emailed. After the wait `/api/cron/purge` removes every record, the company's files in Layerix storage and its data key. Files kept in the company's own SharePoint, NAS or bucket are left there.
+
+## Running it in production
+
+`docs/runbooks.md` covers backups and the quarterly restore drill (`RESTORE_URI=… npm run restore:check`, read-only),
+rotating keys, incidents, company deletion and legal hold, the schedulers, two-step login and releases.
+
+Under HR → Company details a company-wide administrator can make **two-step login required** for HR, Finance and the
+owner. Anyone in those roles without a code session can then only open the set-up page.
 
 ## Data safety
 

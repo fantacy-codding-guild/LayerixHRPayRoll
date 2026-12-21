@@ -25,6 +25,7 @@ const label = { high: "High", medium: "Medium", low: "Low" } as const;
 const dot = { high: "bg-brand-600", medium: "bg-amber-500", low: "bg-slate-400" } as const;
 
 export default function Dashboard() {
+  const [now] = useState(() => Date.now()); // read once: rendering must not depend on the clock
   const [d, setD] = useState<Data | null>(null);
   const [m, setM] = useState("");
   const [err, setErr] = useState("");
@@ -60,7 +61,7 @@ export default function Dashboard() {
       />
       <NextPayoutBanner /> {/* shows nothing for people without payment rights */}
 
-      {d.lastBackup !== undefined && (!d.lastBackup || Date.now() - new Date(d.lastBackup).getTime() > 30 * 86400e3) && (
+      {d.lastBackup !== undefined && (!d.lastBackup || now - new Date(d.lastBackup).getTime() > 30 * 86400e3) && (
         <p className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
           <span>{d.lastBackup ? "Your last backup is more than 30 days old." : "You have never downloaded a backup."} The free database plan does not back up your data.</span>
           <a href="/api/backup" className="font-semibold underline">Download backup now</a>

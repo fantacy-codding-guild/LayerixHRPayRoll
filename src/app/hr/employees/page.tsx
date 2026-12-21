@@ -35,7 +35,9 @@ export default function Employees() {
         subtitle="Add people, manage salary details and mark who has left."
         actions={
           <>
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- a file download from an API route, not a page */}
             <a href="/api/employees/export?format=xlsx" className={btnCls("sec")}><Icon name="download" className="h-4 w-4" />Excel</a>
+            {/* eslint-disable-next-line @next/next/no-html-link-for-pages -- a file download from an API route, not a page */}
             <a href="/api/employees/export?format=csv" className={btnCls("sec")}><Icon name="download" className="h-4 w-4" />CSV</a>
             <Link href="/hr/employees/import" className={btnCls("sec")}><Icon name="upload" className="h-4 w-4" />Import</Link>
             <Link href="/hr/employees/new" className={btnCls("pri")}><Icon name="plus" className="h-4 w-4" />Add employee</Link>

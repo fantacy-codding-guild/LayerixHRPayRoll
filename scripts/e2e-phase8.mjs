@@ -139,12 +139,15 @@ try {
   const bmC = await sid(P.bm), leadC = await sid(P.lead);
   r = await call("GET", "/api/attendance/sites", { cookie: bmC });
   check("a branch manager may add for their branch only", r.status === 200 && r.j.choices.length === 1 && r.j.choices[0].label === "Branch: Pune" && r.j.canPolicy === false, JSON.stringify(r.j.choices));
+  const puneChoice = r.j.choices[0]; // an old-organisation manager: by name
   r = await call("POST", "/api/attendance/sites", { cookie: bmC, body: site({ name: "Pune office", scope: "company" }) });
   check("... not for the whole company", r.status === 403);
   r = await call("POST", "/api/attendance/sites", { cookie: bmC, body: site({ name: "Bengaluru by Pune mgr", scope: "branch", unitId: String(BR.blr._id) }) });
   check("... and not for another branch", r.status === 403);
-  r = await call("POST", "/api/attendance/sites", { cookie: bmC, body: site({ name: "Pune office", lat: 18.5204, lng: 73.8567, r: 200, scope: "branch", unitId: String(BR.pune._id) }) });
-  check("branch manager adds the Pune office", r.status === 200);
+  r = await call("POST", "/api/attendance/sites", { cookie: bmC, body: site({ name: "Pune by id", scope: "branch", unitId: String(BR.pune._id) }) });
+  check("an old-organisation (name) manager can't claim the branch by id", r.status === 403);
+  r = await call("POST", "/api/attendance/sites", { cookie: bmC, body: site({ name: "Pune office", lat: 18.5204, lng: 73.8567, r: 200, scope: "branch", unitId: puneChoice.unitId, unitName: puneChoice.name }) });
+  check("branch manager adds the Pune office", r.status === 200, JSON.stringify(r.j));
   const puneSite = r.j.id;
   r = await call("GET", "/api/attendance/sites", { cookie: leadC });
   check("a line manager may add for their direct reports", r.status === 200 && r.j.choices.some((c) => c.scope === "mgr") && !r.j.choices.some((c) => c.scope === "company"), JSON.stringify(r.j.choices));

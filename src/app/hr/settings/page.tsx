@@ -12,6 +12,7 @@ const TABS = ["Organisation", "Pay components", "Email", "Payroll options", "Bac
 
 export default function Page() {
   const [tab, setTab] = useState(TABS[0]);
+  const [now] = useState(() => Date.now()); // read once: rendering must not depend on the clock
   const [s, setS] = useState<Any>(null);
   const [msg, setMsg] = useState({ err: "", ok: "" });
   const { run, busy } = useSubmit();
@@ -28,7 +29,7 @@ export default function Page() {
   const mail = s.mail ?? {};
   const setMail = (k: string, v: unknown) => setS({ ...s, mail: { ...mail, [k]: v } });
   const comps: Any[] = s.components ?? [];
-  const days = s.lastBackup ? Math.floor((Date.now() - new Date(s.lastBackup).getTime()) / 86400e3) : null;
+  const days = s.lastBackup ? Math.floor((now - new Date(s.lastBackup).getTime()) / 86400e3) : null;
 
   return (
     <>

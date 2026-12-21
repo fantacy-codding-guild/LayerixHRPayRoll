@@ -7,6 +7,7 @@ import Shell from "@/components/Shell";
 export default async function PlatformLayout({ children }: { children: React.ReactNode }) {
   const u = await getUser();
   if (!u) redirect("/login");
+  if (u.mfaNeeded) redirect("/setup-mfa");
   if (!isPlatformAdmin(u)) notFound();
   const home = u.role === "emp" ? "/me" : "/hr";
   return (

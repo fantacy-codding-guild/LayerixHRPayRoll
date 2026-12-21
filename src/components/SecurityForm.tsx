@@ -45,7 +45,7 @@ export default function SecurityForm() {
 }
 
 /** Two-step login: password + a 6-digit code from an authenticator app. Needed to release payments. */
-function TwoStep() {
+export function TwoStep() {
   const { data: s, reload } = useApi<Any>("/api/auth/mfa");
   const [step, setStep] = useState<"" | "pw" | "scan" | "off" | "newrc">("");
   const [f, setF] = useState({ password: "", code: "" });

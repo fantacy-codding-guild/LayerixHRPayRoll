@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { reportError } from "./monitor";
 import { ZodType } from "zod";
 
 export class HttpError extends Error {
@@ -22,8 +23,10 @@ export function handler<A extends unknown[]>(fn: (...a: A) => Promise<Response>)
       if (err.code === 112 || (err as { errorLabels?: string[] }).errorLabels?.includes("TransientTransactionError"))
         return NextResponse.json({ error: "Someone else changed this at the same time. Reload and try again." }, { status: 409 });
       if (err.name === "CastError") return NextResponse.json({ error: "Not found" }, { status: 404 });
-      console.error(e);
-      return NextResponse.json({ error: "Server error" }, { status: 500 });
+      // logged (scrubbed) and alerted by lib/monitor.ts; the person gets a reference to quote to support
+      const req = a[0] instanceof Request ? a[0] : null;
+      const ref = await reportError(e, req ? `${req.method} ${new URL(req.url).pathname}` : "api");
+      return NextResponse.json({ error: `Server error (ref ${ref}). Try again; if it keeps happening, tell support this reference.`, ref }, { status: 500 });
     }
   };
 }

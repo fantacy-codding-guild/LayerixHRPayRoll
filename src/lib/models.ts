@@ -29,6 +29,7 @@ const companySchema = new Schema(
     suspended: { at: Date, by: String, reason: String },
     deletion: { at: Date, by: Schema.Types.ObjectId, bn: String, due: Date },
     legalHold: { at: Date, by: String, reason: String }, // nothing of this company may be deleted while set (court order, tax inquiry)
+    mfaRequired: Boolean, // Phase 9: HR, Finance and the owner must use two-step login (launch gate 5)
     brandColor: String, logoAt: Date,              // Phase 7.5 branding: accent colour (#rrggbb); when the logo (collection logos) last changed
     dek: { type: String, select: false }, dekOld: { type: String, select: false }, dekAt: { type: Date, select: false },          // Phase 7.4: this company's data key, wrapped with DATA_KEY. Never sent out.
     finFlow: { type: Boolean, default: false },  // Phase 6: payroll is published only when Finance confirms a submission

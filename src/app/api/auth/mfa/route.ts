@@ -7,7 +7,7 @@ import { ipOf, limited } from "@/lib/ratelimit";
 
 // Your two-step login status
 export const GET = handler(async () => {
-  const u = await requireUser();
+  const u = await requireUser(undefined, { enroll: true }); // works before two-step login is set up
   await db();
   return ok(await mfaStatus(u));
 });
