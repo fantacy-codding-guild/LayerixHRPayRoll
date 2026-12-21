@@ -6,6 +6,7 @@ import { Badge, Btn, Card, Empty, Input, Msg, PageHeader, Stat, inputCls } from 
 import { Icon } from "./icons";
 import { useApi, useSubmit, type Any } from "./hooks";
 import { fmtDate, inr } from "@/lib/fmt";
+import { NextPayoutBanner } from "./PayoutsView";
 
 // Payments: the payables ledger. Approved claims, loans and published salaries wait here, are prepared into a batch by one
 // person, released by another (two-step login), and settled with the bank's reference. Failed lines come back to the queue.
@@ -25,6 +26,7 @@ const BATCH_STEPS = ["prepared", "released", "paid"];
 
 export default function PaymentsView() {
   const { data, err, reload } = useApi<Any>("/api/payables");
+  const { data: fmts } = useApi<Any>("/api/bank-templates");
   const [tab, setTab] = useState<Tab>("approved");
   const [src, setSrc] = useState("");
   const [sel, setSel] = useState<Set<string>>(new Set());
@@ -67,6 +69,7 @@ export default function PaymentsView() {
     <>
       <PageHeader title="Payments" subtitle="Everything approved for payment, from claim to bank credit. One person prepares a batch; another releases it." />
       <Msg err={err || msg.err} ok={msg.ok} />
+      <NextPayoutBanner />
       {data && can.release && !data.mfa && (
         <div className="mb-5 flex animate-fade items-center gap-3 rounded-xl border border-gold-300 bg-gold-50 px-4 py-3 text-sm text-gold-700">
           <Icon name="lock" className="h-4 w-4 shrink-0" />
@@ -159,7 +162,7 @@ export default function PaymentsView() {
 
       <Card className="mt-6" flush title="Batches" subtitle="Prepared, then released by someone else, then settled with the bank's reference.">
         {(data?.batches ?? []).map((b: Any) => (
-          <BatchRow key={b._id} b={b} me={data.me} can={can} busy={busy} open={open === b._id} setOpen={(v) => setOpen(v ? b._id : null)}
+          <BatchRow key={b._id} b={b} me={data.me} can={can} busy={busy} open={open === b._id} setOpen={(v) => setOpen(v ? b._id : null)} tpls={fmts?.items ?? []}
             items={items.filter((i) => i.batchId === b._id)} act={act} />
         ))}
         {data && !data.batches.length && <Empty title="No batches yet" text="Select payments above and prepare a batch." />}
@@ -222,17 +225,27 @@ function Steps({ st }: { st: string }) {
   );
 }
 
-function BatchRow({ b, me, can, busy, open, setOpen, items, act }: {
-  b: Any; me: string; can: Any; busy: boolean; open: boolean; setOpen: (v: boolean) => void; items: Any[]; act: (fn: () => Promise<string>) => void;
+function BatchRow({ b, me, can, busy, open, setOpen, items: all, act, tpls }: {
+  b: Any; me: string; can: Any; busy: boolean; open: boolean; setOpen: (v: boolean) => void; items: Any[]; act: (fn: () => Promise<string>) => void; tpls: Any[];
 }) {
   const mine = String(b.by) === me;
+  const items = all.filter((i) => i.status === "released" || i.status === "batched"); // lines still open in this batch
+  const [tpl, setTpl] = useState<string>(String(b.tpl ?? tpls.find((t) => t.isDefault)?._id ?? ""));
+  const [how, setHow] = useState<"file" | "hand">("file");
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState<Any | null>(null);
+  const resultTpls = tpls.filter((t) => t.resp?.ref || (t.resp?.acc && t.resp?.amount));
   const [ref, setRef] = useState("");
   const [on, setOn] = useState("");
   const [why, setWhy] = useState("");
   const [failed, setFailed] = useState<Record<string, string>>({});
   const nFailed = Object.keys(failed).length;
 
-  const release = () => act(async () => { await api(`/api/batches/${b._id}/release`, "POST"); return `Batch #${b.no} released. Download the bank file and upload it at the bank.`; });
+  const release = () => act(async () => {
+    const j = await api<Any>(`/api/batches/${b._id}/release`, "POST");
+    return j.released ? `Batch #${b.no} released. Download the bank file and upload it at the bank.` : `Your approval is recorded (1 of 2). Batch #${b.no} is above the company limit, so a second person must release it.`;
+  });
+  const approvedByMe = (b.appr ?? []).some((x: Any) => String(x.by) === me);
   const cancel = () => act(async () => {
     const reason = window.prompt(`Cancel batch #${b.no}? Its payments go back to the queue. Reason:`) ?? "";
     if (reason.trim().length < 3) throw new Error("A reason is needed to cancel a batch.");
@@ -240,12 +253,26 @@ function BatchRow({ b, me, can, busy, open, setOpen, items, act }: {
     return `Batch #${b.no} cancelled. Its payments are back in the queue.`;
   });
   const download = () => act(async () => {
-    const r = await fetch(`/api/batches/${b._id}/file`);
+    const link = await api<Any>(`/api/batches/${b._id}/file`, "POST", tpl ? { tpl } : {}); // a 5-minute link for this person only
+    const r = await fetch(link.url);
     if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || "Could not download the bank file");
+    const name = /filename="([^"]+)"/.exec(r.headers.get("content-disposition") ?? "")?.[1] ?? `payment-batch-${b.no}`;
     const url = URL.createObjectURL(await r.blob());
-    Object.assign(document.createElement("a"), { href: url, download: `payment-batch-${b.no}.xlsx` }).click();
+    Object.assign(document.createElement("a"), { href: url, download: name }).click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    return "Bank file downloaded. It holds account numbers: keep it safe and delete it once uploaded.";
+    return "Bank file downloaded. It holds account numbers: keep it safe and delete it once uploaded to the bank.";
+  });
+  const sendResult = (dry: boolean) => act(async () => {
+    if (!file) throw new Error("Choose the bank's result file.");
+    const fd = new FormData();
+    fd.append("file", file); fd.append("tpl", tpl);
+    if (dry) fd.append("dryRun", "1");
+    const r = await fetch(`/api/batches/${b._id}/result`, { method: "POST", body: fd });
+    const j = await r.json();
+    if (!r.ok) throw new Error(j.error || "Could not read the result file");
+    if (dry) { setPreview(j); return `Checked: ${j.paid.length} paid, ${j.failed.length} failed, ${j.unmatched.length} unmatched row(s), ${j.notInFile.length} line(s) not in the file. Nothing is saved yet.`; }
+    setPreview(null); setFile(null); setOpen(false);
+    return `Recorded from the bank file: ${j.paid.length} paid, ${j.failed.length} failed${j.unmatched.length ? `, ${j.unmatched.length} row(s) unmatched (listed on the batch)` : ""}.${j.done ? " Batch settled." : " Some lines are still open."}`;
   });
   const settle = () => act(async () => {
     const j = await api<Any>(`/api/batches/${b._id}/paid`, "POST", b.ledger ? { ref, on, reason: why, failed: Object.entries(failed).map(([id, reason]) => ({ id, reason })) } : { ref, on });
@@ -266,6 +293,7 @@ function BatchRow({ b, me, can, busy, open, setOpen, items, act }: {
             Prepared by {b.bn} on {fmtDate(String(b.at).slice(0, 10))}
             {b.rbn && ` · released by ${b.rbn}`}
             {b.st === "paid" && ` · settled ${fmtDate(b.on)}, ref ${b.ref}${b.pbn ? ` by ${b.pbn}` : ""}`}
+            {b.paidN && b.st !== "paid" ? ` · ${b.paidN} paid so far` : ""}
             {b.failN ? ` · ${b.failN} failed` : ""}
             {b.st === "cancelled" && b.why ? ` · cancelled: ${b.why}` : ""}
           </p>
@@ -275,10 +303,17 @@ function BatchRow({ b, me, can, busy, open, setOpen, items, act }: {
 
       {live && (
         <div className="mt-3 flex flex-wrap items-center gap-2">
-          {b.ledger && (can.prepare || can.release) && <Btn variant="sec" disabled={busy} onClick={download}><Icon name="download" className="h-4 w-4" />Bank file</Btn>}
+          {b.ledger && (can.prepare || can.release) && (
+            <span className="inline-flex items-center gap-1.5">
+              {tpls.length > 0 && <select aria-label="Bank format" className={`${inputCls} w-44 py-1.5`} value={tpl} onChange={(e) => setTpl(e.target.value)}><option value="">Standard layout</option>{tpls.map((t) => <option key={t._id} value={t._id}>{t.name}</option>)}</select>}
+              <Btn variant="sec" disabled={busy} onClick={download}><Icon name="download" className="h-4 w-4" />Bank file</Btn>
+            </span>
+          )}
           {b.ledger && b.st === "prepared" && can.release && (mine
             ? <span className="text-xs text-slate-500">Someone else releases this: you prepared it.</span>
-            : <Btn disabled={busy} onClick={release}>Release to bank</Btn>)}
+            : approvedByMe ? <span className="text-xs text-slate-500">You approved this. A second person must release it.</span>
+            : <Btn disabled={busy} onClick={release}>{b.appr?.length ? "Second approval: release to bank" : "Release to bank"}</Btn>)}
+          {b.st === "prepared" && b.appr?.length > 0 && <Badge tone="gold">1 of 2 approvals · {b.appr[0].bn}</Badge>}
           {b.ledger && b.st === "prepared" && can.prepare && <Btn variant="ghost" disabled={busy} onClick={cancel}>Cancel batch</Btn>}
           {(b.st === "released" || !b.ledger) && can.release && (mine
             ? <span className="text-xs text-slate-500">Someone else records the bank&apos;s result: you prepared this batch.</span>
@@ -286,7 +321,56 @@ function BatchRow({ b, me, can, busy, open, setOpen, items, act }: {
         </div>
       )}
 
-      {open && live && (
+      {b.unmatched?.length > 0 && (
+        <div className="mt-3 rounded-lg border border-gold-300 bg-gold-50 px-3 py-2 text-xs text-gold-700">
+          <p className="font-semibold">Rows in the bank&apos;s file that matched no line ({b.unmatched.length}): check these by hand.</p>
+          <ul className="mt-1 space-y-0.5">{b.unmatched.slice(0, 10).map((x: Any, i: number) => <li key={i}>Row {x.row}{x.ref ? ` · ref ${x.ref}` : ""}{x.acc4 ? ` · a/c ••${x.acc4}` : ""}{x.amount !== undefined ? ` · ${inr(x.amount)}` : ""}{x.status ? ` · ${x.status}` : ""}</li>)}</ul>
+        </div>
+      )}
+
+      {open && live && b.ledger && (
+        <div className="mt-4 inline-flex rounded-lg bg-slate-100 p-1 text-sm">
+          {(["file", "hand"] as const).map((k) => <button key={k} onClick={() => setHow(k)} className={`rounded-md px-3 py-1.5 font-medium ${how === k ? "bg-white text-brand-800 shadow-sm" : "text-slate-500"}`}>{k === "file" ? "Upload bank's result file" : "Enter by hand"}</button>)}
+        </div>
+      )}
+
+      {open && live && b.ledger && how === "file" && (
+        <div className="mt-3 animate-rise rounded-xl border border-brand-100 bg-brand-50/40 p-4">
+          {!resultTpls.length ? <p className="text-sm text-slate-600">Map your bank&apos;s result file under <span className="font-medium">Bank file formats</span> first, or enter the result by hand.</p> : (
+            <>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <label className="block"><span className="mb-1.5 block text-xs font-medium text-slate-600">Bank format of the result file</span>
+                  <select className={inputCls} value={tpl} onChange={(e) => { setTpl(e.target.value); setPreview(null); }}><option value="">Choose…</option>{resultTpls.map((t) => <option key={t._id} value={t._id}>{t.name}</option>)}</select>
+                </label>
+                <label className="block"><span className="mb-1.5 block text-xs font-medium text-slate-600">Result file (.xlsx, .csv, .txt)</span>
+                  <input type="file" accept=".xlsx,.csv,.txt" className={inputCls} onChange={(e) => { setFile(e.target.files?.[0] ?? null); setPreview(null); }} />
+                </label>
+              </div>
+              {preview && (
+                <div className="mt-4 grid gap-3 text-sm sm:grid-cols-2">
+                  {[["Will be marked paid", preview.paid, "text-accent-700"], ["Will go back as failed", preview.failed, "text-red-700"], ["Not in the file (stay open)", preview.notInFile, "text-slate-600"]].map(([t, list, tone]: Any) => (
+                    <div key={t} className="rounded-lg border border-slate-200 bg-white p-3">
+                      <p className={`text-xs font-semibold ${tone}`}>{t} ({list.length})</p>
+                      <ul className="mt-1 max-h-32 overflow-y-auto text-xs text-slate-600">{list.map((x: Any) => <li key={x.id}>{x.lineRef} · {x.who} · {inr(x.amount)}{x.utr ? ` · ${x.utr}` : ""}{x.reason ? ` · ${x.reason}` : ""}</li>)}</ul>
+                    </div>
+                  ))}
+                  <div className="rounded-lg border border-gold-300 bg-white p-3">
+                    <p className="text-xs font-semibold text-gold-700">Rows that match no line ({preview.unmatched.length})</p>
+                    <ul className="mt-1 max-h-32 overflow-y-auto text-xs text-slate-600">{preview.unmatched.map((x: Any) => <li key={x.row}>Row {x.row}{x.ref ? ` · ${x.ref}` : ""}{x.acc4 ? ` · ••${x.acc4}` : ""}{x.amount !== undefined ? ` · ${inr(x.amount)}` : ""}</li>)}</ul>
+                  </div>
+                </div>
+              )}
+              <div className="mt-4 flex gap-2">
+                <Btn variant="sec" disabled={busy || !file || !tpl} onClick={() => sendResult(true)}>Check file</Btn>
+                <Btn disabled={busy || !preview || (!preview.paid.length && !preview.failed.length)} onClick={() => sendResult(false)}>Record these results</Btn>
+                <Btn variant="ghost" onClick={() => setOpen(false)}>Close</Btn>
+              </div>
+            </>
+          )}
+        </div>
+      )}
+
+      {open && live && (!b.ledger || how === "hand") && (
         <div className="mt-4 animate-rise rounded-xl border border-brand-100 bg-brand-50/40 p-4">
           <div className="grid gap-3 sm:grid-cols-3">
             <Input label="Bank reference (UTR or batch ref)" value={ref} onChange={(e) => setRef(e.target.value)} />

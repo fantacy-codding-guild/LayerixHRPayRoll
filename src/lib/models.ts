@@ -11,6 +11,7 @@ const companySchema = new Schema(
     pfRegNo: String, esicRegNo: String,
     address: String, state: String, pincode: String, phone: String,
     salaryDay: { type: Number, default: 5 }, // salary credited on this day of NEXT month
+    dualAbove: { type: Number, default: 0 }, // a payment batch above this total needs two different people to release it (0 = off)
     pfDay: { type: Number, default: 15 },    // PF due on this day of NEXT month
     pfCeiling: { type: Boolean, default: true }, // PF on max Rs 15,000 wage
     adminPct: { type: Number, default: 1 },      // admin charges = this % of basic salary
@@ -173,7 +174,11 @@ const batchSchema = new Schema(
     pby: Schema.Types.ObjectId, pbn: String, pat: Date, // who marked it paid: never the person who made the batch (maker-checker)
     // Phase 4 ledger batches: st = prepared -> released -> paid ("sent" = a batch made before the ledger existed)
     ledger: Boolean, mode: String, source: String, rby: Schema.Types.ObjectId, rbn: String, rat: Date, why: String,
-    paidN: Number, failN: Number, paidTotal: Number }, // ledger batches: st = prepared | released | paid | cancelled
+    paidN: Number, failN: Number, paidTotal: Number, // ledger batches: st = prepared | released | paid | cancelled
+    tpl: Schema.Types.ObjectId, // bank file format used for the download
+    appr: [new Schema({ by: Schema.Types.ObjectId, bn: String, at: Date }, { _id: false })], // first release approval, when the batch needs two
+    unmatched: [new Schema({ row: Number, ref: String, acc4: String, amount: Number, status: String, at: Date }, { _id: false })], // bank result rows that matched no line
+  },
   { versionKey: "__v", optimisticConcurrency: true }
 );
 batchSchema.index({ cid: 1, no: 1 }, { unique: true }); // two batches can never share a number
@@ -196,6 +201,7 @@ const payableSchema = new Schema(
     status: { type: String, default: "approved" },
     mode: String, batchId: Schema.Types.ObjectId, lineRef: String, utr: String, paidOn: String, failReason: String, holdReason: String,
     createdBy: Schema.Types.ObjectId, releasedBy: Schema.Types.ObjectId,
+    approvedOn: String, // IST date it became payable: the payout calendar's cut-off counts from here
     hist: [payHistSchema], // every status change: who, when, why
   },
   { versionKey: "__v", optimisticConcurrency: true, timestamps: true }
@@ -384,3 +390,33 @@ export const Batch = models.Batch || model("Batch", batchSchema);
 
 export const SAFE = "-pw -otp -otpExp -otpTries -otpAt -fails -lockTo -mfa.key -mfa.pend -mfa.rc -mfa.step -mfa.fails -mfa.lockTo";
 export const LIST_SAFE = SAFE + " -photo -pan -acc -tax -extras"; // heavy or decrypted fields kept out of list queries
+
+// ---------------- payout calendar (Phase 4b) ----------------
+// When each kind of payment goes out. sources: ["salary"] or ["expense","reimbursement","loan"].
+// freq monthly: days [1] or [5,20] (31 = last day); weekly: weekday 0-6; fortnightly: anchor date then every 14 days.
+// time = HH:MM IST. scope narrows it to a branch / department / chosen people (most specific wins).
+// sent = payout dates already reminded about (so the cron never emails twice).
+const payoutSchedSchema = new Schema(
+  { cid: { type: Schema.Types.ObjectId, required: true }, name: String, sources: [String], freq: String, days: [Number], weekday: Number, anchor: String,
+    time: { type: String, default: "10:00" }, cutoffDays: { type: Number, default: 2 }, remindDays: { type: Number, default: 3 },
+    scope: { type: String, default: "all" }, scopeIds: [String], active: { type: Boolean, default: true }, sent: [String],
+    by: Schema.Types.ObjectId, bn: String },
+  { timestamps: true }
+);
+payoutSchedSchema.index({ cid: 1, active: 1 });
+export const PayoutSchedule = models.PayoutSchedule || model("PayoutSchedule", payoutSchedSchema);
+
+// ---------------- bank file formats (Phase 4c / 4d) ----------------
+// Mapped from the bank's own sample file: one column per header, each filled from a field or a fixed value.
+// resp = how to read the bank's result file: which column holds the line ref / account / amount / status / UTR / reason / date,
+// and which status words mean "paid".
+const bankTplSchema = new Schema(
+  { cid: { type: Schema.Types.ObjectId, required: true }, name: { type: String, required: true }, bank: String,
+    format: { type: String, default: "xlsx" }, delimiter: { type: String, default: "," }, header: { type: Boolean, default: true },
+    columns: [new Schema({ header: String, field: String, value: String }, { _id: false })],
+    resp: { ref: String, acc: String, amount: String, status: String, utr: String, reason: String, date: String, okWords: [String] },
+    isDefault: Boolean, by: Schema.Types.ObjectId, bn: String },
+  { timestamps: true }
+);
+bankTplSchema.index({ cid: 1, name: 1 }, { unique: true });
+export const BankTemplate = models.BankTemplate || model("BankTemplate", bankTplSchema);

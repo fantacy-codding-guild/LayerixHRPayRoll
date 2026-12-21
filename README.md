@@ -23,7 +23,7 @@ The server **refuses to start** if a required secret is missing or malformed (se
 | `RESEND_API_KEY` | for email | Resend API key. Empty = emails and email codes are only printed in the server console (useful for tests). |
 | `MAIL_FROM` | for email | Sender, e.g. `Layerix Payroll <payroll@yourdomain.com>`. |
 | `APP_URL` | for email | Public URL used in email links, e.g. `https://payroll.yourdomain.com`. |
-| `CRON_SECRET` | for escalation | Bearer token the scheduler sends to `POST /api/cron/escalate` (approval escalation). |
+| `CRON_SECRET` | for escalation and payout reminders | Bearer token the scheduler sends to `POST /api/cron/escalate` (approval escalation, daily) and `POST /api/cron/payouts` (payout reminders, hourly). |
 | `ALLOW_MORE_COMPANIES` | no | `true` allows signing up a second company. Keep it off until multi-tenant hardening is done. |
 | `COOKIE_INSECURE` | no | `1` allows the session cookie over plain HTTP with `next start` (local testing only). |
 | `ALLOW_PRIVATE_STORAGE` | no | `true` lets a company's document storage (NAS / S3) use office-network addresses. Only for a self-hosted install inside that office. Cloud metadata addresses stay blocked. |
@@ -36,7 +36,7 @@ Make secrets with `node -e "console.log(require('crypto').randomBytes(32).toStri
 npm test                     # unit tests (permissions, approvals, expenses, two-step codes, startup check)
 ```
 
-The end-to-end suites (`npm run e2e:org`, `e2e:approvals`, `e2e:expenses`, `e2e:phase0`, `e2e:storage`, `e2e:payables`) need a running server and a **throwaway database whose name ends in `_e2e`**. They refuse to run otherwise and drop that database at the end. Start the server on the test database with mail off:
+The end-to-end suites (`npm run e2e:org`, `e2e:approvals`, `e2e:expenses`, `e2e:phase0`, `e2e:storage`, `e2e:payables`, `e2e:payouts`) need a running server and a **throwaway database whose name ends in `_e2e`**. They refuse to run otherwise and drop that database at the end. Start the server on the test database with mail off:
 
 ```bash
 MONGODB_URI=<uri ending in /payroll_e2e> RESEND_API_KEY= COOKIE_INSECURE=1 npx next start -p 3100

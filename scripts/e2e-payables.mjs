@@ -142,13 +142,14 @@ try {
   check("the same payment can't join a second batch", r.status === 409, `${r.status}`);
   r = await call(P.hr, "PUT", `/api/payroll/${S.a._id}`, { pub: false });
   check("a payslip whose salary is in a batch can't be unpublished", r.status === 409 && /batch/.test(r.j.error), `${r.status} ${r.j.error}`);
-  r = await call(P.fin, "GET", `/api/batches/${batchId}/file`);
+  r = await call(P.fin, "POST", `/api/batches/${batchId}/file`, {});
   check("the bank file needs two-step login", r.status === 403, `${r.status}`);
-  r = await call(P.c, "GET", `/api/batches/${batchId}/file`, undefined, true);
+  r = await call(P.c, "POST", `/api/batches/${batchId}/file`, {}, true);
   check("an employee can't download it", r.status === 403 || r.status === 404, `${r.status}`);
-  r = await call(P.fin, "GET", `/api/batches/${batchId}/file`, undefined, true);
+  r = await call(P.fin, "POST", `/api/batches/${batchId}/file`, {}, true); // a 5-minute link, then the file
+  r = await call(P.fin, "GET", r.j.url, undefined, true);
   let acc = "";
-  if (r.buf) { const wb = new ExcelJS.Workbook(); await wb.xlsx.load(r.buf); wb.worksheets[0].eachRow((row) => { if (String(row.getCell(2).value) === "Staff Alpha") acc = String(row.getCell(9).value); }); }
+  if (r.buf) { const wb = new ExcelJS.Workbook(); await wb.xlsx.load(r.buf); wb.worksheets[0].eachRow((row) => { if (String(row.getCell(2).value) === "Staff Alpha") acc = String(row.getCell(8).value); }); }
   check("finance downloads it with the real account number", r.status === 200 && acc === "123456789012", `${r.status} acc=${acc}`);
   check("the download is in the audit log", !!(await C("audits").findOne({ a: "download", sm: /Bank file/ })));
   r = await call(P.hr, "POST", `/api/batches/${batchId}/release`, undefined, true);

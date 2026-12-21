@@ -1,7 +1,7 @@
-import { timingSafeEqual } from "node:crypto";
 import { db } from "@/lib/db";
 import { Company, Req, User } from "@/lib/models";
-import { handler, ok, HttpError } from "@/lib/api";
+import { handler, ok } from "@/lib/api";
+import { authoriseCron } from "@/lib/cronauth";
 import { layout, mailOn, sendMail } from "@/lib/mail";
 import { summary, TYPE_LABEL } from "@/lib/workflow";
 
@@ -11,16 +11,8 @@ type A = any;
 // Overdue approvals. Call daily from Vercel Cron or any pinger with  Authorization: Bearer <CRON_SECRET>.
 // For each pending step older than the company's escalateDays: flag it (once), remind the approver, and tell HR,
 // who may now decide it themselves (canActOn allows HR on overdue steps).
-function authorise(req: Request) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret) throw new HttpError(503, "CRON_SECRET is not set");
-  const got = Buffer.from((req.headers.get("authorization") || "").replace(/^Bearer\s+/i, ""));
-  const want = Buffer.from(secret);
-  if (got.length !== want.length || !timingSafeEqual(got, want)) throw new HttpError(401, "Unauthorised");
-}
-
 async function run(req: Request) {
-  authorise(req);
+  authoriseCron(req);
   await db();
   let flagged = 0;
   for (const co of await Company.find({}).select("mail").lean() as A[]) {

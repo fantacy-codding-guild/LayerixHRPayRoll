@@ -14,7 +14,8 @@
     "e2e:expenses": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/e2e-expenses.mjs",
     "e2e:phase0": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/e2e-phase0.mjs",
     "e2e:storage": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/e2e-storage.mjs",
-    "e2e:payables": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/e2e-payables.mjs"
+    "e2e:payables": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/e2e-payables.mjs",
+    "e2e:payouts": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/e2e-payouts.mjs"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

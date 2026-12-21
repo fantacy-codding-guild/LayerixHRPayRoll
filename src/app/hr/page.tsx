@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import { api } from "@/lib/client";
 import { Avatar, Badge, Card, Empty, Msg, PageHeader, Stat, inputCls } from "@/components/ui";
 import { Progress, StackBar, TrendChart } from "@/components/charts";
+import { NextPayoutBanner } from "@/components/PayoutsView";
 import StorageCard from "@/components/StorageCard";
 import { inr, monthName, short, shortMonth } from "@/lib/fmt";
 
@@ -57,6 +58,7 @@ export default function Dashboard() {
           </select>
         )}
       />
+      <NextPayoutBanner /> {/* shows nothing for people without payment rights */}
 
       {d.lastBackup !== undefined && (!d.lastBackup || Date.now() - new Date(d.lastBackup).getTime() > 30 * 86400e3) && (
         <p className="mb-4 flex flex-wrap items-center justify-between gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">

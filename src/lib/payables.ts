@@ -1,5 +1,7 @@
 import mongoose, { Types } from "mongoose";
-import { Batch, Company, Payable, Payslip, Req, User } from "./models";
+import { BankTemplate, Batch, Company, Payable, Payslip, Req, User } from "./models";
+import { fillRows, matchResults, readTable, writeFile, type Column, type Line } from "./bankfile";
+import { SignJWT, jwtVerify } from "jose";
 import { HttpError } from "./api";
 import { audit } from "./audit";
 import { requireMfa, type SessionUser } from "./auth";
@@ -10,6 +12,7 @@ import { layout, sendBatch, sendMail } from "./mail";
 import { loadActor, reachFilter, targetOf } from "./org";
 import { can, type Actor, type Perm } from "./permissions";
 import { splitByPerson } from "./separation";
+import { dueDateFor } from "./payouts";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type A = any;
@@ -42,9 +45,11 @@ export async function payableForReq(r: A, by?: Who | null) {
   if (!(amount > 0)) return;
   const legacy = r.st === "paid" || !!r.pay?.batch; // settled or batched before the ledger existed
   const status = r.st === "paid" ? "paid" : r.pay?.batch ? "batched" : "approved";
+  const approvedOn = todayIST();
+  const due = await dueDateFor(r.cid, r.uid, SOURCE[r.ty], approvedOn); // next payout of this person's schedule, after its cut-off
   const doc = {
     cid: r.cid, uid: r.uid, source: SOURCE[r.ty], sourceId: r._id, amount, label: payDetail(r),
-    dueDate: todayIST(), status, createdBy: by?._id,
+    approvedOn, dueDate: due.dueDate, payGroupId: due.payGroupId, status, createdBy: by?._id,
     ...(r.pay?.batch ? { batchId: r.pay.batch } : {}),
     ...(r.st === "paid" ? { utr: r.pay?.ref, paidOn: r.pay?.on } : {}),
     hist: [entry(status, by, legacy ? "Added from records made before the ledger" : `${TYPE_LABEL[r.ty]} approved`)],
@@ -75,10 +80,11 @@ export async function syncSlips(cid: unknown, f: { m?: string; ids?: unknown[] }
     if (!p) {
       if (!owed) continue;
       const status = s.paid ? "paid" : "approved";
+      const grp = await dueDateFor(s.cid, s.uid, "salary", todayIST()); // salary is due on its payslip date; the schedule groups it
       try {
         await Payable.create({
           cid: s.cid, uid: s.uid, source: "salary", sourceId: s._id, amount: s.net, month: s.m, label: `Salary ${monthLabel(s.m)}`,
-          dueDate: s.payDate, status, createdBy: by?._id, ...(s.paid ? { paidOn: s.payDate } : {}),
+          dueDate: s.payDate, approvedOn: todayIST(), payGroupId: grp.payGroupId, status, createdBy: by?._id, ...(s.paid ? { paidOn: s.payDate } : {}),
           hist: [entry(status, by, s.paid ? "Payslip published, already marked credited" : "Payslip published")],
         });
       } catch (e) { if (!isDup(e)) throw e; }
@@ -176,7 +182,7 @@ export async function listPayables(u: SessionUser, f: { status?: string; source?
 export async function visibleBatches(u: SessionUser, limit = 40) {
   const actor = await loadActor(u);
   if (!actor.grants.some((x) => x.perms.includes("payable.view"))) throw new HttpError(403, "Not allowed");
-  const select = "no items total by bn st ref on at pbn pat ledger mode source rbn rat why paidN failN paidTotal";
+  const select = "no items total by bn st ref on at pbn pat ledger mode source rbn rat why paidN failN paidTotal tpl unmatched appr";
   const reach = reachFilter(actor, "payable.view");
   if (!Object.keys(reach).length) return Batch.find({ cid: u.cid }).sort({ no: -1 }).limit(limit).select(select).lean();
   const mine = new Set((await User.find({ cid: u.cid, ...reach }).select("_id").lean()).map((x: A) => String(x._id)));
@@ -298,13 +304,24 @@ export async function releaseBatch(u: SessionUser, id: string) {
   if (String(b.by) === String(u._id)) throw new HttpError(403, "You prepared this batch, so someone else must release it (maker-checker).");
   await assertBatchReach(u, g, b, "release");
   requireMfa(u);
+  // above the company's limit a batch needs two different releasers (neither of them the preparer)
+  const co: A = await Company.findById(u.cid).select("dualAbove").lean();
+  const needTwo = (co?.dualAbove ?? 0) > 0 && b.total > co.dualAbove;
+  if (needTwo && !(b.appr ?? []).length) {
+    const ok = await Batch.updateOne({ _id: b._id, st: "prepared", "appr.0": { $exists: false } }, { $push: { appr: { by: u._id, bn: u.name, at: new Date() } }, $inc: { __v: 1 } });
+    if (!ok.modifiedCount) throw new HttpError(409, "This batch changed meanwhile. Reload the list.");
+    await audit(u, "approve", "payment", b._id, `Batch #${b.no}: first of two release approvals (Rs ${b.total} is above Rs ${co.dualAbove})`);
+    return { released: false, approvals: 1, needed: 2 };
+  }
+  if (needTwo && b.appr.some((x: A) => String(x.by) === String(u._id))) throw new HttpError(403, `You already approved this batch. Batches above Rs ${co.dualAbove} need a second, different person to release them.`);
   await inTxn(async (session) => {
     const ok = await Batch.updateOne({ _id: b._id, st: "prepared" }, { $set: { st: "released", rby: u._id, rbn: u.name, rat: new Date() }, $inc: { __v: 1 } }, { session });
     if (!ok.modifiedCount) throw new HttpError(409, "This batch changed meanwhile. Reload the list.");
     const res = await Payable.updateMany({ batchId: b._id, status: "batched" }, { $set: { status: "released", releasedBy: u._id }, $push: { hist: entry("released", u, `Batch #${b.no}`) }, $inc: { __v: 1 } }, { session });
     if (res.modifiedCount !== b.items.length) throw new HttpError(409, "Some payments in this batch changed meanwhile. Reload the list.");
   });
-  await audit(u, "release", "payment", b._id, `Batch #${b.no} released (prepared by ${b.bn}), Rs ${b.total}`);
+  await audit(u, "release", "payment", b._id, `Batch #${b.no} released (prepared by ${b.bn}${needTwo ? `, first approved by ${b.appr[0].bn}` : ""}), Rs ${b.total}`);
+  return { released: true };
 }
 
 /** Undo a prepared batch (before release): every row goes back to "approved". */
@@ -321,12 +338,10 @@ export async function cancelBatch(u: SessionUser, id: string, reason: string) {
   await audit(u, "cancel", "payment", b._id, `Batch #${b.no} cancelled: ${reason}`);
 }
 
-/**
- * Record what the bank did with a released batch. Until bank result files are supported (Phase 4d) this is entered by hand,
- * so it needs a reason, someone other than the preparer, and a two-step-login session.
- * Failed lines go back to "approved" with their reason and join a later batch; every other line is paid.
- */
-export async function settleBatch(u: SessionUser, id: string, d: { ref: string; on?: string; reason: string; failed?: { id: string; reason: string }[] }) {
+export type Outcome = { id: string; ok: boolean; utr?: string; date?: string; reason?: string };
+
+/** Checks shared by every way of recording a bank result: rights, maker-checker, two-step login. */
+async function settleGate(u: SessionUser, id: string) {
   const g = await gate(u, "payment.release");
   const b = await batchFor(u, id);
   if (!b.ledger) throw new HttpError(400, "This batch was made before the ledger.");
@@ -335,44 +350,113 @@ export async function settleBatch(u: SessionUser, id: string, d: { ref: string; 
   if (String(b.by) === String(u._id)) throw new HttpError(403, "You prepared this batch, so someone else must record the bank's result (maker-checker).");
   await assertBatchReach(u, g, b, "settle");
   requireMfa(u);
-  const on = isDate(d.on) ? d.on : todayIST();
-  const failed = new Map((d.failed ?? []).map((f) => [f.id, f.reason]));
-  const inBatch = new Set(b.items.map(String));
-  for (const fid of failed.keys()) if (!inBatch.has(fid)) throw new HttpError(400, "A failed line is not part of this batch.");
+  return b;
+}
 
-  let paidRows: A[] = [];
+/**
+ * Apply the bank's outcome to some or all open lines of a released batch, in one transaction.
+ * Paid lines get their UTR and date, and their source follows (request paid, payslip credited, loan EMIs start next month).
+ * Failed lines go back to "approved" with the reason and leave the batch. The batch is "paid" once no line is open.
+ */
+async function applyOutcomes(u: SessionUser, b: A, outcomes: Outcome[], meta: { on: string; ref?: string; note: string; how: string }) {
+  if (!outcomes.length) throw new HttpError(400, "Nothing to record: no line of this batch was matched.");
+  let paidRows: A[] = [], done = false;
+  const byId = new Map(outcomes.map((o) => [o.id, o]));
+  const paidOn = (r: A) => byId.get(String(r._id))!.date ?? meta.on;
+  const utr = (r: A) => byId.get(String(r._id))!.utr ?? meta.ref;
   await inTxn(async (session) => {
-    const rows: A[] = await Payable.find({ batchId: b._id, status: "released" }).session(session).lean();
-    if (rows.length !== b.items.length) throw new HttpError(409, "Some payments in this batch changed meanwhile. Reload the list.");
-    paidRows = rows.filter((r) => !failed.has(String(r._id)));
-    const paidTotal = paidRows.reduce((a, r) => a + r.amount, 0);
-    const ok = await Batch.updateOne({ _id: b._id, st: "released" },
-      { $set: { st: "paid", ref: d.ref, on, pby: u._id, pbn: u.name, pat: new Date(), why: d.reason, paidN: paidRows.length, failN: failed.size, paidTotal }, $inc: { __v: 1 } }, { session });
-    if (!ok.modifiedCount) throw new HttpError(409, "This batch changed meanwhile. Reload the list.");
-    const ops: A[] = rows.map((r) => failed.has(String(r._id))
-      ? { updateOne: { filter: { _id: r._id, status: "released" }, update: { $set: { status: "approved", failReason: failed.get(String(r._id)) }, $unset: { batchId: 1, lineRef: 1 }, $push: { hist: entry("failed", u, `Batch #${b.no}: ${failed.get(String(r._id))}`) }, $inc: { __v: 1 } } } }
-      : { updateOne: { filter: { _id: r._id, status: "released" }, update: { $set: { status: "paid", utr: d.ref, paidOn: on }, $push: { hist: entry("paid", u, `Batch #${b.no}, ref ${d.ref}. ${d.reason}`) }, $inc: { __v: 1 } } } });
+    const rows: A[] = await Payable.find({ _id: { $in: [...byId.keys()] }, batchId: b._id, status: "released" }).session(session).lean();
+    if (rows.length !== byId.size) throw new HttpError(409, "Some of these lines are no longer open in this batch. Reload the list.");
+    paidRows = rows.filter((r) => byId.get(String(r._id))!.ok);
+    const ops: A[] = rows.map((r) => {
+      const o = byId.get(String(r._id))!;
+      return o.ok
+        ? { updateOne: { filter: { _id: r._id, status: "released" }, update: { $set: { status: "paid", utr: utr(r), paidOn: paidOn(r) }, $unset: { failReason: 1 }, $push: { hist: entry("paid", u, `Batch #${b.no}${utr(r) ? `, ref ${utr(r)}` : ""} (${meta.how}). ${meta.note}`.trim()) }, $inc: { __v: 1 } } } }
+        : { updateOne: { filter: { _id: r._id, status: "released" }, update: { $set: { status: "approved", failReason: o.reason ?? "Rejected by the bank" }, $unset: { batchId: 1, lineRef: 1 }, $push: { hist: entry("failed", u, `Batch #${b.no} (${meta.how}): ${o.reason ?? "Rejected by the bank"}`) }, $inc: { __v: 1 } } } };
+    });
     const res = await Payable.bulkWrite(ops, { session });
     if (res.modifiedCount !== rows.length) throw new HttpError(409, "Some payments in this batch changed meanwhile. Reload the list.");
-    // the source records follow the ledger
-    for (const r of paidRows) {
-      if (r.source === "salary") await Payslip.updateOne({ _id: r.sourceId }, { $set: { paid: true, payDate: on }, $inc: { __v: 1 } }, { session });
+    for (const r of paidRows) { // the source records follow the ledger
+      if (r.source === "salary") await Payslip.updateOne({ _id: r.sourceId }, { $set: { paid: true, payDate: paidOn(r) }, $inc: { __v: 1 } }, { session });
       else {
-        const set: A = { st: "paid", pay: { ref: d.ref, on, batch: b._id } };
-        if (r.source === "loan") set["d.start"] = addMonths(on.slice(0, 7), 1); // EMIs start the month after payment
+        const set: A = { st: "paid", pay: { ref: utr(r) ?? "", on: paidOn(r), batch: b._id } };
+        if (r.source === "loan") set["d.start"] = addMonths(paidOn(r).slice(0, 7), 1); // EMIs start the month after payment
         await Req.updateOne({ _id: r.sourceId, st: "approved" }, { $set: set, $inc: { __v: 1 } }, { session });
       }
     }
+    const open = await Payable.countDocuments({ batchId: b._id, status: "released" }).session(session);
+    done = open === 0;
+    const upd = await Batch.updateOne({ _id: b._id, st: "released" }, {
+      $set: { ...(done ? { st: "paid" } : {}), ...(meta.ref ? { ref: meta.ref } : {}), on: meta.on, pby: u._id, pbn: u.name, pat: new Date(), why: meta.note },
+      $inc: { paidN: paidRows.length, failN: rows.length - paidRows.length, paidTotal: paidRows.reduce((a, r) => a + r.amount, 0), __v: 1 },
+    }, { session });
+    if (!upd.modifiedCount) throw new HttpError(409, "This batch changed meanwhile. Reload the list.");
   });
 
   const emps = await User.find({ _id: { $in: paidRows.map((r) => r.uid) } }).select("email name").lean();
-  const byId = new Map(emps.map((e: A) => [String(e._id), e]));
+  const people = new Map(emps.map((e: A) => [String(e._id), e]));
   await sendBatch(u.cid, paidRows.flatMap((r) => {
-    const e: A = byId.get(String(r.uid));
-    return e ? [{ to: e.email, subject: "Your payment has been made", html: layout("Payment made", `Hello ${e.name}, Rs ${r.amount} for ${r.label} was paid on ${on}.`, [["Reference", d.ref]]) }] : [];
+    const e: A = people.get(String(r.uid));
+    return e ? [{ to: e.email, subject: "Your payment has been made", html: layout("Payment made", `Hello ${e.name}, Rs ${r.amount} for ${r.label} was paid on ${paidOn(r)}.`, [["Reference", utr(r) ?? ""]]) }] : [];
   }));
-  await audit(u, "paid", "payment", b._id, `Batch #${b.no} settled by hand: ${paidRows.length} paid, ${failed.size} failed, ref ${d.ref}. ${d.reason}`);
-  return { paid: paidRows.length, failed: failed.size };
+  const failed = outcomes.length - paidRows.length;
+  await audit(u, "paid", "payment", b._id, `Batch #${b.no} ${meta.how}: ${paidRows.length} paid, ${failed} failed${done ? ", batch settled" : ", lines still open"}. ${meta.note}`);
+  return { paid: paidRows.length, failed, done };
+}
+
+/**
+ * Record the bank's result by hand for every open line of a released batch: needs a reason, someone other than the
+ * preparer and a two-step-login session. Failed lines go back to "approved" with their reason; every other line is paid.
+ * (Uploading the bank's own result file, importResult, is the normal route.)
+ */
+export async function settleBatch(u: SessionUser, id: string, d: { ref: string; on?: string; reason: string; failed?: { id: string; reason: string }[] }) {
+  const b = await settleGate(u, id);
+  const on = isDate(d.on) ? d.on : todayIST();
+  const failed = new Map((d.failed ?? []).map((f) => [f.id, f.reason]));
+  const open: A[] = await Payable.find({ batchId: b._id, status: "released" }).select("_id").lean();
+  const openIds = new Set(open.map((r) => String(r._id)));
+  for (const fid of failed.keys()) if (!openIds.has(fid)) throw new HttpError(400, "A failed line is not an open line of this batch.");
+  const outcomes: Outcome[] = [...openIds].map((x) => (failed.has(x) ? { id: x, ok: false, reason: failed.get(x) } : { id: x, ok: true }));
+  return applyOutcomes(u, b, outcomes, { on, ref: d.ref, note: d.reason, how: "recorded by hand" });
+}
+
+/** Lines of a batch as the bank file and result matching see them (decrypted account numbers stay on the server). */
+async function batchLines(b: A, status?: string): Promise<(Line & { uid: string })[]> {
+  const rows: A[] = await Payable.find({ batchId: b._id, ...(status ? { status } : {}) }).sort({ lineRef: 1 }).lean();
+  const emps = new Map((await User.find({ _id: { $in: rows.map((r) => r.uid) } }).select("name eid email bank acc ifsc").lean()).map((e: A) => [String(e._id), e]));
+  return rows.map((r) => {
+    const e: A = emps.get(String(r.uid)) ?? {};
+    return { id: String(r._id), uid: String(r.uid), lineRef: r.lineRef, name: e.name, eid: e.eid, email: e.email, amount: r.amount, mode: r.mode, bank: e.bank, acc: dec(e.acc) ?? "", ifsc: e.ifsc, label: r.label, date: todayIST() };
+  });
+}
+
+/**
+ * Read the bank's result file for a released batch and match it (Phase 4d). dryRun shows what would happen;
+ * otherwise matched lines are settled at once and unmatched rows are kept on the batch for a person to look at.
+ */
+export async function importResult(u: SessionUser, id: string, file: { buf: Buffer; name: string }, tplId: string, dryRun: boolean) {
+  const b = await settleGate(u, id);
+  const tpl: A = Types.ObjectId.isValid(tplId) ? await BankTemplate.findOne({ _id: tplId, cid: u.cid }).lean() : null;
+  if (!tpl) throw new HttpError(400, "Choose the bank format that describes this result file.");
+  if (!tpl.resp?.ref && !(tpl.resp?.acc && tpl.resp?.amount)) throw new HttpError(400, `Map the result-file columns for "${tpl.name}" first (line reference, or account and amount).`);
+  let table;
+  try { table = await readTable(file.buf, file.name); } catch (e) { throw new HttpError(400, (e as Error).message); }
+  const lines = await batchLines(b, "released");
+  let m;
+  try { m = matchResults(tpl.resp, table.rows, lines); } catch (e) { throw new HttpError(400, (e as Error).message); }
+  const info = new Map(lines.map((l) => [l.id, l]));
+  const show = (o: { id: string }) => ({ who: info.get(o.id)?.name, lineRef: info.get(o.id)?.lineRef, amount: info.get(o.id)?.amount });
+  const preview = {
+    paid: m.outcomes.filter((o) => o.ok).map((o) => ({ ...o, ...show(o) })),
+    failed: m.outcomes.filter((o) => !o.ok).map((o) => ({ ...o, ...show(o) })),
+    unmatched: m.unmatched,
+    notInFile: lines.filter((l) => !m.outcomes.some((o) => o.id === l.id)).map((l) => ({ id: l.id, who: l.name, lineRef: l.lineRef, amount: l.amount })),
+  };
+  if (dryRun) return { dryRun: true, ...preview };
+  if (m.unmatched.length) await Batch.updateOne({ _id: b._id }, { $push: { unmatched: { $each: m.unmatched.map((x) => ({ ...x, at: new Date() })) } } });
+  if (!m.outcomes.length) return { dryRun: false, ...preview, paid: [], failed: [], done: false, recorded: 0 };
+  const res = await applyOutcomes(u, b, m.outcomes, { on: todayIST(), note: `Bank result file ${file.name.slice(0, 80)}`, how: "bank result file" });
+  return { dryRun: false, ...preview, done: res.done, recorded: res.paid + res.failed };
 }
 
 /** Hold approved rows (they stay out of batches) or release the hold. */
@@ -391,20 +475,52 @@ export async function holdPayables(u: SessionUser, ids: string[], hold: boolean,
   return { n: res.modifiedCount };
 }
 
-/** Rows for the bank file of a batch (full account numbers: two-step login and a release or prepare right). */
-export async function batchFileRows(u: SessionUser, id: string) {
+/** Who may get a batch's bank file: prepare or release rights over everyone in it. */
+async function assertFileRights(u: SessionUser, b: A) {
   const actor = await loadActor(u);
+  const rows: A[] = await Payable.find({ _id: { $in: b.items } }).select("uid").lean();
+  const emps = await User.find({ _id: { $in: rows.map((r) => r.uid) } }).select("mgr branchId deptId teamId branch dept").lean();
+  const allowed = (e: A) => !!e && (can(actor, "payment.prepare", targetOf(e)) || can(actor, "payment.release", targetOf(e)));
+  if (!emps.length || emps.length !== new Set(rows.map((r) => String(r.uid))).size || emps.some((e: A) => !allowed(e))) throw new HttpError(403, "Not allowed");
+}
+
+const fileKey = () => new TextEncoder().encode(`${process.env.JWT_SECRET}:bank-file`);
+const LINK_MINUTES = 5;
+
+/**
+ * Step 1 of a download: a link that works for 5 minutes, only for this person, this batch and this format.
+ * The bank file holds full account numbers, so it is never emailed and never cached.
+ */
+export async function bankFileLink(u: SessionUser, id: string, tplId?: string) {
   const b = await batchFor(u, id);
   if (!b.ledger) throw new HttpError(400, "This batch was made before the ledger.");
-  const rows: A[] = await Payable.find({ batchId: b._id }).sort({ lineRef: 1 }).lean();
-  const emps = new Map((await User.find({ _id: { $in: rows.map((r) => r.uid) } }).select("name eid bank acc ifsc mgr branchId deptId teamId branch dept").lean()).map((e: A) => [String(e._id), e]));
-  const allowed = (e: A) => !!e && (can(actor, "payment.prepare", targetOf(e)) || can(actor, "payment.release", targetOf(e)));
-  if (rows.some((r) => !allowed(emps.get(String(r.uid))))) throw new HttpError(403, "Not allowed");
+  if (b.st === "cancelled") throw new HttpError(400, "This batch was cancelled.");
+  await assertFileRights(u, b);
   requireMfa(u);
-  await audit(u, "download", "payment", b._id, `Bank file for batch #${b.no}`);
-  return {
-    no: b.no,
-    header: ["Line ref", "Name", "Emp ID", "Type", "Details", "Amount", "Mode", "Bank", "Account number", "IFSC"],
-    rows: rows.map((r) => { const e: A = emps.get(String(r.uid)) ?? {}; return [r.lineRef, e.name, e.eid, SOURCE_LABEL[r.source], r.label, r.amount, r.mode, e.bank, dec(e.acc), e.ifsc]; }), // acc is stored encrypted; lean() skips the getter
-  };
+  if (tplId && !(Types.ObjectId.isValid(tplId) && (await BankTemplate.exists({ _id: tplId, cid: u.cid })))) throw new HttpError(404, "Bank format not found");
+  const t = await new SignJWT({ p: "bankfile", b: String(b._id), t: tplId ?? "" }).setProtectedHeader({ alg: "HS256" }).setSubject(String(u._id)).setExpirationTime(`${LINK_MINUTES}m`).sign(fileKey());
+  return { url: `/api/batches/${b._id}/file?t=${encodeURIComponent(t)}`, minutes: LINK_MINUTES };
 }
+
+/** Step 2: the file itself. The link must be unexpired and issued to this same signed-in person, who still needs the rights. */
+export async function bankFile(u: SessionUser, id: string, token: string) {
+  let claims: A;
+  try { claims = (await jwtVerify(token, fileKey())).payload; } catch { throw new HttpError(410, "This download link has expired. Ask for a new one on the Payments screen."); }
+  if (claims.p !== "bankfile" || claims.b !== id || claims.sub !== String(u._id)) throw new HttpError(403, "This download link is not for you or not for this batch.");
+  const b = await batchFor(u, id);
+  await assertFileRights(u, b);
+  requireMfa(u);
+  const tpl: A = claims.t ? await BankTemplate.findOne({ _id: claims.t, cid: u.cid }).lean() : null;
+  const lines = await batchLines(b);
+  const columns: Column[] = tpl?.columns?.length ? tpl.columns : DEFAULT_COLUMNS;
+  const file = await writeFile(tpl ?? { format: "xlsx" }, columns.map((c) => c.header), fillRows(columns, lines));
+  await Batch.updateOne({ _id: b._id }, { $set: { tpl: tpl?._id } });
+  await audit(u, "download", "payment", b._id, `Bank file for batch #${b.no}${tpl ? ` (${tpl.name})` : ""}`);
+  return { ...file, name: `payment-batch-${b.no}${tpl ? `-${String(tpl.name).replace(/[^\w-]+/g, "_")}` : ""}.${file.ext}` };
+}
+
+/** Used when a company has not mapped its bank's format yet. */
+export const DEFAULT_COLUMNS: Column[] = [
+  { header: "Line ref", field: "lineRef" }, { header: "Name", field: "name" }, { header: "Emp ID", field: "eid" }, { header: "Details", field: "label" },
+  { header: "Amount", field: "amount" }, { header: "Mode", field: "mode" }, { header: "Bank", field: "bank" }, { header: "Account number", field: "acc" }, { header: "IFSC", field: "ifsc" },
+];

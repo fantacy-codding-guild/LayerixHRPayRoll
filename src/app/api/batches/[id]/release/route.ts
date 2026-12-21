@@ -8,6 +8,5 @@ export const POST = handler(async (_: Request, { params }: { params: Promise<{ i
   const u = await requireUser();
   const { id } = await params;
   await db();
-  await releaseBatch(u, id);
-  return ok();
+  return ok(await releaseBatch(u, id));
 });

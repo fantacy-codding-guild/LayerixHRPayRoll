@@ -31,7 +31,7 @@ export default async function EmpLayout({ children }: { children: React.ReactNod
     { href: "/me/loans", label: "Loans and advances", icon: "payroll" },
     { href: "/me/tax", label: "Tax declaration", icon: "file" },
     ...(isMgr ? ([{ section: "My team" }, { href: "/me/approvals", label: "Approvals", icon: "inbox", badge: true }, { href: "/me/delegation", label: "Away? Hand off approvals", icon: "users" }, ...(seesSpend ? [{ href: "/me/spend", label: "Team spend", icon: "chart" }] : []), { href: "/me/team", label: "Team attendance", icon: "users" }] as NavEntry[]) : []),
-    ...(u.fin ? ([{ section: "Finance" }, { href: "/me/payments", label: "Payments", icon: "download" }] as NavEntry[]) : []),
+    ...(u.fin ? ([{ section: "Finance" }, { href: "/me/payments", label: "Payments", icon: "download" }, { href: "/me/payouts", label: "Payout calendar", icon: "calendar" }, { href: "/me/bank-formats", label: "Bank file formats", icon: "file" }] as NavEntry[]) : []),
     { section: "Company" },
     { href: "/me/helpdesk", label: "Help desk", icon: "chat" },
     { href: "/me/directory", label: "Directory", icon: "users" },

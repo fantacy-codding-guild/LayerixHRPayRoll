@@ -25,7 +25,7 @@
 | 1 | Branches, departments, teams, roles and access rules | DONE | Yes, 21 Dec 2026: `npm run e2e:org` 44/44. Migration not yet applied to the live database. |
 | 2 | Approval rules, handing off approvals while away, auto-escalation | DONE | Yes, 21 Dec 2026: `npm run e2e:approvals` 35/35. `CRON_SECRET` and schedule not yet set. |
 | 3 | Expense claims, receipts, line-by-line approval, team spend | DONE | Yes, 21 Dec 2026: `npm run e2e:expenses` 46/46. |
-| **4** | **Payables ledger, payout calendar, reminders, bank files, settlement, pay groups** | **IN PROGRESS: 4a DONE**; 4b NEXT; 4c/4d wait for your bank sample files | 4a verified 21 Dec 2026: `npm run e2e:payables` 63/63, incl. claims never inside salary (and phase0 52/52, org 45/45, approvals 35/35, expenses 47/47, storage 26/26 re-run). Settlement is entered by hand (with a reason) until 4d reads bank result files. |
+| **4** | **Payables ledger, payout calendar, reminders, bank files, settlement, pay groups** | **DONE (built and tested); 4c/4d still to confirm with your bank's real files** | Verified 21 Dec 2026: `npm run e2e:payouts` 52/52 (calendar, pay groups, cut-off, reminders, bank format mapping, 5-minute bank-file link, result-file upload, settled-till, two-person release above a limit), `e2e:payables` 63/63, phase0 52/52, org 45/45, approvals 35/35, expenses 47/47, storage 26/26; unit tests 66/66. Open: upload your bank's real blank bulk file and result file under Bank file formats, and run one test batch through the bank's test upload. Set `CRON_SECRET` and call `/api/cron/payouts` hourly. |
 | 5 | Payroll depth and statutory (PT, LWF, F&F, revisions, **weekly / 15-day pay periods**) | NOT STARTED | |
 | 6 | Monthly workflow from branch HR to Finance | NOT STARTED | |
 | 7 | Multi-company SaaS (signup, billing, per-company keys) | NOT STARTED | |
@@ -89,20 +89,20 @@
 | F1 | `Payable` ledger with a status per line (approved, batched, released, paid, failed, held, cancelled) | 4 | 4a DONE |
 | F2 | Approved expenses, loans and advances create payables automatically | 4 | 4a DONE |
 | F3 | Salary flows into the ledger, `Payslip.paid` becomes derived | 4 | 4a DONE |
-| F4 | Payout calendar per source (dates, cut-off day) | 4 | 4b |
-| F5 | Scheduler route (`/api/cron/*`) and reminder emails to HR and Finance | 4 | 4b |
-| F6 | Dashboard banner "Next payout 20 Jan: 14 items, ₹86,400" | 4 | 4b |
-| F7 | Pay groups: weekly (weekday), every 15 days (anchor or 1st and 16th), monthly (salary day), with a lag in days, by branch, department or hand-picked people | 4 | 4b |
-| F8 | Reminders and dashboard dates per pay group | 4 | 4b |
-| F9 | Bank template upload and column mapping | 4 | 4c |
-| F10 | Payment mode per line (NEFT, IMPS, RTGS, UPI, cheque) | 4 | 4c |
-| F11 | Download of the filled bank file through an authenticated, expiring link | 4 | 4c |
-| F12 | Bank response upload and matching (by `lineRef`, else account + amount) with a UTR per line | 4 | 4d |
-| F13 | Failed lines return to approved with a reason. Unmatched lines go to a manual list | 4 | 4d |
-| F14 | A paid line can never join another batch | 4 | 4d |
-| F15 | Release step by a second person, a second approval above a set amount | 4 | 4d |
-| F16 | Settled-till view with four buckets (paid, pending, upcoming, in approval), failed lines and a per-batch reconciliation | 4 | 4e |
-| F17 | "Already settled till DD-MMM" marker, filterable by pay group | 4 | 4e |
+| F4 | Payout calendar per source (dates, cut-off day) | 4 | 4b DONE |
+| F5 | Scheduler route (`/api/cron/*`) and reminder emails to HR and Finance | 4 | 4b DONE |
+| F6 | Dashboard banner "Next payout 20 Jan: 14 items, ₹86,400" | 4 | 4b DONE |
+| F7 | Pay groups: weekly (weekday), every 15 days (anchor or 1st and 16th), monthly (salary day), with a lag in days, by branch, department or hand-picked people | 4 | 4b DONE |
+| F8 | Reminders and dashboard dates per pay group | 4 | 4b DONE |
+| F9 | Bank template upload and column mapping | 4 | 4c DONE |
+| F10 | Payment mode per line (NEFT, IMPS, RTGS, UPI, cheque) | 4 | 4c DONE |
+| F11 | Download of the filled bank file through an authenticated, expiring link | 4 | 4c DONE |
+| F12 | Bank response upload and matching (by `lineRef`, else account + amount) with a UTR per line | 4 | 4d DONE |
+| F13 | Failed lines return to approved with a reason. Unmatched lines go to a manual list | 4 | 4d DONE |
+| F14 | A paid line can never join another batch | 4 | 4d DONE |
+| F15 | Release step by a second person, a second approval above a set amount | 4 | 4d DONE |
+| F16 | Settled-till view with four buckets (paid, pending, upcoming, in approval), failed lines and a per-batch reconciliation | 4 | 4e DONE |
+| F17 | "Already settled till DD-MMM" marker, filterable by pay group | 4 | 4e DONE |
 | F18 | Pre-payroll error guard (blockers and warnings) | 5 | |
 | F19 | State professional tax as data tables, Labour Welfare Fund | 5 | |
 | F20 | Salary revision history, arrears | 5 | |

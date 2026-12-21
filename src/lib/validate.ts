@@ -186,3 +186,29 @@ export const expCatZ = z.object({
   taxTreatment: z.enum(["reimbursement", "taxable_allowance"]),
   active: z.boolean().default(true),
 });
+
+// Payout calendar (Phase 4b)
+export const scheduleZ = z.object({
+  name: z.string().trim().min(2, "Give the schedule a name").max(60),
+  sources: z.array(z.enum(["salary", "expense", "reimbursement", "loan"])).min(1, "Pick what this schedule pays"),
+  freq: z.enum(["monthly", "weekly", "fortnightly"]),
+  days: z.array(z.coerce.number().int().min(1).max(31)).max(10).optional(),
+  weekday: z.coerce.number().int().min(0).max(6).optional(),
+  anchor: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Time as HH:MM, for example 10:00"),
+  cutoffDays: z.coerce.number().int().min(0).max(30),
+  remindDays: z.coerce.number().int().min(0).max(30),
+  scope: z.enum(["all", "branch", "dept", "people"]).default("all"),
+  scopeIds: z.array(z.string().trim().min(1).max(60)).max(500).optional(),
+  active: z.boolean().default(true),
+});
+
+// Bank file formats (Phase 4c / 4d)
+const colName = z.string().trim().max(80);
+export const bankTplZ = z.object({
+  name: z.string().trim().min(2, "Give the format a name").max(60), bank: z.string().trim().max(60).optional(),
+  format: z.enum(["xlsx", "csv", "txt"]), delimiter: z.enum([",", ";", "|", "\t"]).optional(), header: z.boolean().default(true), isDefault: z.boolean().optional(),
+  columns: z.array(z.object({ header: colName.min(1), field: z.string().max(20), value: z.string().trim().max(80).optional() })).min(2).max(60),
+  resp: z.object({ ref: colName.optional(), acc: colName.optional(), amount: colName.optional(), status: colName.optional(), utr: colName.optional(), reason: colName.optional(), date: colName.optional(),
+    okWords: z.array(z.string().trim().min(1).max(30)).max(12).optional() }).optional(),
+});
