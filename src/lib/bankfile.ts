@@ -86,13 +86,21 @@ export function assertZipBudget(buf: Buffer) {
   let eocd = -1;
   for (let i = buf.length - 22; i >= Math.max(0, buf.length - 22 - 65535); i--) if (buf.readUInt32LE(i) === 0x06054b50) { eocd = i; break; }
   if (eocd < 0) bad();
-  const n = buf.readUInt16LE(eocd + 10);
+  // Only the plain layout is accepted, so this check and the spreadsheet reader can't read the archive differently:
+  // one disk, no zip64 records, no comment, and the central directory exactly where the end record says it is.
+  const disk = buf.readUInt16LE(eocd + 4), cdDisk = buf.readUInt16LE(eocd + 6), nDisk = buf.readUInt16LE(eocd + 8);
+  const n = buf.readUInt16LE(eocd + 10), cdSize = buf.readUInt32LE(eocd + 12);
   let p = buf.readUInt32LE(eocd + 16);
-  if (n > ZIP_MAX_ENTRIES || n === 0xffff || p === 0xffffffff) bad("This workbook has too many parts to read");
+  if (disk || cdDisk || nDisk !== n || buf.readUInt16LE(eocd + 20) !== 0 || eocd + 22 !== buf.length) bad();
+  if (n === 0xffff || cdSize === 0xffffffff || p === 0xffffffff || (eocd >= 20 && buf.readUInt32LE(eocd - 20) === 0x07064b50)) bad();
+  if (p + cdSize !== eocd) bad();
+  if (n > ZIP_MAX_ENTRIES) bad("This workbook has too many parts to read");
   let left = ZIP_MAX_BYTES;
   for (let k = 0; k < n; k++) {
     if (p + 46 > buf.length || buf.readUInt32LE(p) !== 0x02014b50) bad();
-    const method = buf.readUInt16LE(p + 10), csize = buf.readUInt32LE(p + 20);
+    const method = buf.readUInt16LE(p + 10), csize = buf.readUInt32LE(p + 20), usize = buf.readUInt32LE(p + 24);
+    if (csize === 0xffffffff || usize === 0xffffffff || buf.readUInt16LE(p + 34) !== 0) bad(); // zip64 sizes / multi-disk
+    if (buf.readUInt16LE(p + 8) & 0x41) bad(); // encrypted entries
     const nl = buf.readUInt16LE(p + 28), el = buf.readUInt16LE(p + 30), cl = buf.readUInt16LE(p + 32), lo = buf.readUInt32LE(p + 42);
     if (lo + 30 > buf.length || buf.readUInt32LE(lo) !== 0x04034b50) bad();
     const start = lo + 30 + buf.readUInt16LE(lo + 26) + buf.readUInt16LE(lo + 28);
@@ -107,6 +115,7 @@ export function assertZipBudget(buf: Buffer) {
     if (left < 0) bad("This workbook unpacks to more than 40 MB, or is damaged");
     p += 46 + nl + el + cl;
   }
+  if (p !== eocd) bad();
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

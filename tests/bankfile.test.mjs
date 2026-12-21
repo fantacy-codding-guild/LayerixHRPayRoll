@@ -97,4 +97,10 @@ test("an .xlsx that unpacks to more than 40 MB is refused before the spreadsheet
   assert.doesNotThrow(() => assertZipBudget(zip("a.xml", Buffer.alloc(1000))));
   const real = await writeFile({ format: "xlsx" }, ["A", "B"], [["x", 1]]);
   assert.doesNotThrow(() => assertZipBudget(real.buf));
+  const ok = zip("a.xml", Buffer.alloc(1000));
+  const shifted = Buffer.from(ok); shifted.writeUInt32LE(shifted.readUInt32LE(shifted.length - 6) + 1, shifted.length - 6); // central directory offset off by one
+  assert.throws(() => assertZipBudget(shifted));
+  const z64 = Buffer.from(ok); z64.writeUInt16LE(0xffff, z64.length - 12); // zip64 marker in the end record
+  assert.throws(() => assertZipBudget(z64));
+  assert.throws(() => assertZipBudget(Buffer.concat([ok, Buffer.from("x")]))); // trailing bytes after the end record
 });
