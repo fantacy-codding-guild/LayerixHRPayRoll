@@ -48,11 +48,11 @@ export function Card({
   title, subtitle, right, flush = false, children, className = "",
 }: { title?: string; subtitle?: string; right?: ReactNode; flush?: boolean; children: ReactNode; className?: string }) {
   return (
-    <section className={`rounded-xl border border-slate-200 bg-white shadow-sm ${className}`}>
+    <section className={`rounded-xl border border-slate-200/80 bg-white shadow-[0_1px_2px_rgba(0,44,49,0.04),0_4px_16px_-8px_rgba(0,44,49,0.08)] ${className}`}>
       {(title || right) && (
         <div className="flex items-start justify-between gap-3 border-b border-slate-100 px-5 py-4">
           <div>
-            <h2 className="text-sm font-semibold text-slate-900">{title}</h2>
+            <h2 className="font-serif text-[15px] font-semibold text-slate-900">{title}</h2>
             {subtitle && <p className="mt-0.5 text-xs text-slate-500">{subtitle}</p>}
           </div>
           {right}
@@ -67,8 +67,9 @@ export function PageHeader({ title, subtitle, actions }: { title: string; subtit
   return (
     <div className="mb-6 flex flex-wrap items-end justify-between gap-3">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{title}</h1>
-        {subtitle && <p className="mt-1 text-sm text-slate-500">{subtitle}</p>}
+        <h1 className="font-serif text-[1.7rem] font-semibold leading-tight text-brand-900">{title}</h1>
+        <span aria-hidden className="mt-2 block h-0.5 w-10 rounded-full bg-gold-500" />
+        {subtitle && <p className="mt-2 text-sm text-slate-500">{subtitle}</p>}
       </div>
       {actions && <div className="flex flex-wrap items-center gap-2">{actions}</div>}
     </div>
@@ -86,7 +87,7 @@ const tones = {
 };
 export function Stat({ label, value, sub, tone = "brand" }: { label: string; value: ReactNode; sub?: ReactNode; tone?: keyof typeof tones }) {
   return (
-    <div className={`rounded-xl border border-l-4 border-slate-200 bg-white p-4 shadow-sm ${tones[tone]}`}>
+    <div className={`rounded-xl border border-l-4 border-slate-200 bg-white p-4 shadow-sm hover:-translate-y-0.5 hover:shadow-md motion-safe:transition ${tones[tone]}`}>
       <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">{label}</p>
       <p className="mt-1.5 text-2xl font-semibold tracking-tight text-slate-900">{value}</p>
       {sub && <p className="mt-1 text-xs text-slate-500">{sub}</p>}
@@ -95,7 +96,7 @@ export function Stat({ label, value, sub, tone = "brand" }: { label: string; val
 }
 
 const badgeTones = {
-  green: "bg-emerald-50 text-emerald-700 ring-emerald-600/20",
+  green: "bg-accent-50 text-accent-700 ring-accent-600/20",
   amber: "bg-amber-50 text-amber-700 ring-amber-600/20",
   red: "bg-red-50 text-red-700 ring-red-600/20",
   slate: "bg-slate-100 text-slate-600 ring-slate-500/20",
@@ -109,8 +110,8 @@ export function Badge({ tone = "slate", children }: { tone?: keyof typeof badgeT
 }
 
 export function Msg({ err, ok }: { err?: string; ok?: string }) {
-  if (err) return <p className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700">{err}</p>;
-  if (ok) return <p className="mb-4 rounded-lg border border-emerald-200 bg-emerald-50 px-3 py-2 text-sm text-emerald-700">{ok}</p>;
+  if (err) return <p className="mb-4 rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-700 animate-fade">{err}</p>;
+  if (ok) return <p className="mb-4 rounded-lg border border-accent-100 bg-accent-50 px-3 py-2 text-sm text-accent-700 animate-fade">{ok}</p>;
   return null;
 }
 
@@ -140,7 +141,7 @@ export function AuthShell({ title, subtitle, children, wide = false }: { title: 
         <div className="pointer-events-none absolute right-10 top-1/2 h-40 w-40 rounded-full bg-gold-500/10" />
         <div className="relative inline-block self-start rounded-xl bg-white px-4 py-3 shadow-lg"><Logo className="h-10" /></div>
         <div className="relative">
-          <h2 className="text-3xl font-semibold leading-tight">Payroll and HR in one secure portal</h2>
+          <h2 className="font-serif text-3xl font-semibold leading-tight">Payroll and HR in one secure portal</h2>
           <ul className="mt-6 space-y-3 text-sm text-brand-100">
             {points.map((t) => (
               <li key={t} className="flex items-start gap-3">
@@ -153,9 +154,9 @@ export function AuthShell({ title, subtitle, children, wide = false }: { title: 
         <p className="relative text-xs text-brand-200">&copy; Layerix Networking Experts Pvt Ltd</p>
       </aside>
       <main className="flex flex-1 justify-center overflow-y-auto px-5 py-10 sm:items-center">
-        <div className={`w-full ${wide ? "max-w-3xl" : "max-w-md"}`}>
+        <div className={`w-full animate-rise ${wide ? "max-w-3xl" : "max-w-md"}`}>
           <div className="mb-6 lg:hidden"><Logo className="h-9" /></div>
-          <h1 className="text-2xl font-semibold tracking-tight text-slate-900">{title}</h1>
+          <h1 className="font-serif text-2xl font-semibold text-brand-900">{title}</h1>
           {subtitle && <p className="mt-1 text-sm text-slate-500">{subtitle}</p>}
           <div className="mt-6 rounded-xl border border-slate-200 bg-white p-6 shadow-sm">{children}</div>
         </div>

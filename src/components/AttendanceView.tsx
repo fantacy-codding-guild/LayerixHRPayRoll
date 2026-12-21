@@ -7,8 +7,8 @@ import { monthName } from "@/lib/fmt";
 import { addMonths } from "@/lib/dates";
 
 const STATUS: Record<string, [string, string]> = {
-  P: ["Present", "bg-emerald-50 text-emerald-800 ring-emerald-200"], WFH: ["Work from home", "bg-sky-50 text-sky-800 ring-sky-200"],
-  CS: ["Client site", "bg-violet-50 text-violet-800 ring-violet-200"], HD: ["Half day", "bg-amber-50 text-amber-800 ring-amber-200"], A: ["Absent", "bg-red-50 text-red-800 ring-red-200"],
+  P: ["Present", "bg-accent-50 text-accent-700 ring-accent-100"], WFH: ["Work from home", "bg-sapphire-50 text-sapphire-700 ring-sapphire-100"],
+  CS: ["Client site", "bg-plum-50 text-plum-700 ring-plum-100"], HD: ["Half day", "bg-amber-50 text-amber-800 ring-amber-200"], A: ["Absent", "bg-red-50 text-red-800 ring-red-200"],
 };
 
 /** mode "self": employee marks own days. mode "fill": manager or HR fills days for `uid` (reason required). */

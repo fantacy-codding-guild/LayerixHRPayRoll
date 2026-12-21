@@ -97,7 +97,7 @@ export default function ExpensesPage() {
                     <summary className="flex cursor-pointer flex-wrap items-center gap-2">
                       <span className="font-medium text-slate-900">{r.d.title || `${fmtDate(r.d.from)} to ${fmtDate(r.d.to)}`}</span>
                       <StatusBadge r={r} />
-                      <span className="ml-auto font-semibold">{inr(r.d.amt)}{r.d.apAmt !== r.d.amt && r.st !== "pending" && <span className="ml-2 text-xs font-normal text-emerald-700">approved {inr(r.d.apAmt)}</span>}</span>
+                      <span className="ml-auto font-semibold">{inr(r.d.amt)}{r.d.apAmt !== r.d.amt && r.st !== "pending" && <span className="ml-2 text-xs font-normal text-accent-700">approved {inr(r.d.apAmt)}</span>}</span>
                     </summary>
                     <Steps r={r} />
                     <table className="mt-2 w-full text-xs">

@@ -50,7 +50,7 @@ export default function SpendView() {
                   <tr key={p.uid} onClick={() => setWho(who === p.uid ? null : p.uid)} className={`cursor-pointer hover:bg-slate-50 ${who === p.uid ? "bg-brand-50" : ""}`}>
                     <td className="px-5 py-3"><p className="font-medium text-slate-900">{p.name} {p.flagged > 0 && <Badge tone="amber">{p.flagged} flagged</Badge>}</p><p className="text-xs text-slate-500">{[p.eid, p.branch, p.dept].filter(Boolean).join(" · ")}</p></td>
                     {cats.map((c) => <td key={c} className="px-3 text-right">{p.byCat[c] ? inr(p.byCat[c]) : "-"}</td>)}
-                    <td className="px-3 text-right font-medium">{inr(p.claimed)}</td><td className="px-5 text-right text-emerald-700">{inr(p.approved)}</td>
+                    <td className="px-3 text-right font-medium">{inr(p.claimed)}</td><td className="px-5 text-right text-accent-700">{inr(p.approved)}</td>
                   </tr>
                 ))}
               </tbody>

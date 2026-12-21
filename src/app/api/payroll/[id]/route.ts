@@ -8,6 +8,7 @@ import { isLocked } from "@/lib/workflow";
 import { audit } from "@/lib/audit";
 import { APP_URL, layout, mailOn, sendMail } from "@/lib/mail";
 import { monthName } from "@/lib/fmt";
+import { assertSlipsFree, syncSlips } from "@/lib/payables";
 
 export const PUT = handler(async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
   const u = await requireHr();
@@ -27,6 +28,7 @@ export const PUT = handler(async (req: Request, { params }: { params: Promise<{ 
   if (locked && (changed || recalc || sync || (d.pub !== undefined && d.pub !== s.pub))) throw new HttpError(423, `${s.m} is locked. Unlock it to change amounts or publishing.`);
 
   if (d.paid !== undefined && !!d.paid !== !!s.paid) requireMfa(u); // marking salary credited releases money
+  await assertSlipsFree([s._id]); // a salary inside a payment batch is frozen until the batch is done
   const wasPub = s.pub;
   Object.assign(s, d);
   if ((s.lop || 0) + (s.cl || 0) + (s.ml || 0) > s.wd) throw new HttpError(400, "Leave + LOP days exceed working days");
@@ -37,6 +39,7 @@ export const PUT = handler(async (req: Request, { params }: { params: Promise<{ 
     recalcSlip(s, e, co, await loadCtx(u.cid, s.m, [s.uid]), !!sync);
   }
   await s.save();
+  await syncSlips(u.cid, { ids: [s._id] }, u); // published = owed in the payables ledger; credited = paid
   await audit(u, d.pub !== undefined && d.pub !== wasPub ? (d.pub ? "publish" : "unpublish") : "edit", "payslip", s._id, `${s.m}: ${Object.keys(d).join(", ")}${sync ? " + sync" : ""}`);
 
   if (!wasPub && s.pub && (await mailOn(u.cid, "published"))) {

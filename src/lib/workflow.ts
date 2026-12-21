@@ -13,6 +13,7 @@ import { APP_URL, layout, mailOn, sendMail } from "./mail";
 type A = any;
 
 import { HELP_CATS, REIMB_CATS, TYPE_LABEL } from "./consts";
+import { onApproved } from "./payables";
 export { HELP_CATS, REIMB_CATS, TYPE_LABEL };
 
 export const DEFAULT_LEAVE = [
@@ -202,6 +203,7 @@ export async function decide(actor: A, r: A, emp: A, decision: "approved" | "rej
   } else if (r.ty === "exp" && lineDecisions.length) throw new HttpError(400, "Line decisions apply only when approving");
   const out = await Req.findOneAndUpdate({ _id: r._id, st: r.st, [`steps.${i}.st`]: "pending" }, { $set: set, ...(Object.keys(push).length ? { $push: push } : {}) }, { new: true });
   if (!out) throw new HttpError(409, "Someone else has already decided this request. Refresh to see the latest.");
+  if (out.st === "approved") await onApproved(out, actor); // final approval: the item now appears in the payables ledger
   void notifyDecision(out, emp);
   if (out.st === "pending") void notifyNext(out, emp);
   return Object.assign(out, { onBehalfOf: can.onBehalfOf });

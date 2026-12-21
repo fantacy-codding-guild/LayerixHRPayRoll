@@ -36,7 +36,7 @@ export default function Shell({ name, roleLabel, nav, securityHref, children }: 
             <p key={i} className="px-3 pb-1.5 pt-4 text-[11px] font-semibold uppercase tracking-wider text-slate-400 first:pt-1">{n.section}</p>
           ) : (
             <Link key={n.href} href={n.href} onClick={() => setOpen(false)}
-              className={`mb-0.5 flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium transition ${active(n.href) ? "bg-brand-50 text-brand-700" : "text-slate-600 hover:bg-slate-50 hover:text-slate-900"}`}>
+              className={`relative mb-0.5 flex items-center gap-3 rounded-lg px-3 py-2 text-sm font-medium ${active(n.href) ? "bg-brand-50 text-brand-800 before:absolute before:inset-y-1.5 before:left-0 before:w-[3px] before:rounded-full before:bg-gold-500" : "text-slate-600 hover:translate-x-0.5 hover:bg-slate-50 hover:text-slate-900"}`}>
               <Icon name={n.icon} className={`h-[18px] w-[18px] ${active(n.href) ? "text-brand-600" : "text-slate-400"}`} />
               <span className="flex-1">{n.label}</span>
               {n.badge && count > 0 && <span className="rounded-full bg-red-500 px-1.5 text-[11px] font-semibold text-white">{count}</span>}
@@ -68,14 +68,14 @@ export default function Shell({ name, roleLabel, nav, securityHref, children }: 
       </header>
       {open && (
         <div className="fixed inset-0 z-40 lg:hidden">
-          <div className="absolute inset-0 bg-slate-900/40" onClick={() => setOpen(false)} />
+          <div className="absolute inset-0 animate-fade bg-brand-900/40 backdrop-blur-[2px]" onClick={() => setOpen(false)} />
           <div className="absolute inset-y-0 left-0 w-72 shadow-xl">
             {sidebar}
             <button onClick={() => setOpen(false)} aria-label="Close menu" className="absolute right-3 top-4 rounded-lg p-1.5 text-slate-500 hover:bg-slate-100"><Icon name="x" /></button>
           </div>
         </div>
       )}
-      <main className="lg:pl-64"><div className="mx-auto max-w-7xl px-4 py-6 sm:px-8 sm:py-8">{children}</div></main>
+      <main className="lg:pl-64"><div key={path} className="mx-auto max-w-7xl animate-rise px-4 py-6 sm:px-8 sm:py-8">{children}</div></main>
     </div>
   );
 }

@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
+import { assertSlipsFree, syncSlips } from "@/lib/payables";
 import { Company, Payslip, User } from "@/lib/models";
 import { handler, body, ok, HttpError } from "@/lib/api";
 import { monthZ } from "@/lib/validate";
@@ -97,8 +98,10 @@ export const POST = handler(async (req: Request) => {
   });
 
   if (!dryRun) {
+    await assertSlipsFree(toSave.map((s) => s._id));
     for (const s of toSave) await s.save();
     if (toCreate.length) await Payslip.insertMany(toCreate, { ordered: false });
+    await syncSlips(u.cid, { m }, u);
     await audit(u, "import", "payroll", m, `Imported attendance for ${m}: ${toCreate.length} created, ${toSave.length} updated`);
   }
   return ok({ results: out.sort((a, b) => a.row - b.row) });

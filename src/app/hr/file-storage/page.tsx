@@ -149,7 +149,7 @@ export default function FileStoragePage() {
             className={`rounded-xl border bg-white p-4 text-left shadow-sm transition hover:border-brand-400 ${p === o.id ? "border-brand-600 ring-2 ring-brand-600/20" : "border-slate-200"}`}>
             <div className="mb-1 flex items-center justify-between gap-2"><span className="font-semibold text-slate-900">{o.title}</span>{o.tag && <Badge tone={o.id === "layerix" ? "sapphire" : "gold"}>{o.tag}</Badge>}</div>
             <p className="text-xs leading-relaxed text-slate-500">{o.blurb}</p>
-            {d.provider === o.id && <p className="mt-2 text-xs font-medium text-emerald-700">In use</p>}
+            {d.provider === o.id && <p className="mt-2 text-xs font-medium text-accent-700">In use</p>}
           </button>
         ))}
       </div>

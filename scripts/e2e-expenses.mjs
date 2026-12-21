@@ -144,9 +144,11 @@ try {
   q = await C("reqs").findOne({ _id: new ObjectId(claim) });
   check("HR approves; the claim is approved at Rs 2,360", r.status === 200 && q.st === "approved" && q.d.apAmt === 2360 && q.d.lines.find((l) => l.id === otherLine).apSt === "reduced", JSON.stringify({ st: q.st, ap: q.d.apAmt }));
   check("the reduction is recorded with who, from, to and why", q.d.rev?.[0]?.bn === "Team Lead" && q.d.rev[0].changes[0].from === 1000 && q.d.rev[0].changes[0].to === 800, JSON.stringify(q.d.rev));
-  r = await call(P.hr, "GET", "/api/payments");
-  const pay = r.j.items?.find((x) => x.id === claim);
-  check("Finance's payment list pays the approved Rs 2,360, not the claimed Rs 2,560", pay?.amt === 2360, JSON.stringify(pay));
+  const ledger = await C("payables").findOne({ sourceId: new ObjectId(claim) });
+  check("final approval puts the claim in the payables ledger at once", ledger?.status === "approved" && ledger?.source === "expense", JSON.stringify(ledger));
+  r = await call(P.hr, "GET", "/api/payables");
+  const pay = r.j.items?.find((x) => x.id === String(ledger?._id));
+  check("Finance's payment list pays the approved Rs 2,360, not the claimed Rs 2,560", pay?.amount === 2360, JSON.stringify(pay));
 
   console.log("\n[5] Receipt access");
   const get = async (u) => (await call(u, "GET", `/api/expenses/receipts/${receipt}`));

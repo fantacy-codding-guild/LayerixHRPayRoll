@@ -25,7 +25,7 @@
 | 1 | Branches, departments, teams, roles and access rules | DONE | Yes, 21 Dec 2026: `npm run e2e:org` 44/44. Migration not yet applied to the live database. |
 | 2 | Approval rules, handing off approvals while away, auto-escalation | DONE | Yes, 21 Dec 2026: `npm run e2e:approvals` 35/35. `CRON_SECRET` and schedule not yet set. |
 | 3 | Expense claims, receipts, line-by-line approval, team spend | DONE | Yes, 21 Dec 2026: `npm run e2e:expenses` 46/46. |
-| **4** | **Payables ledger, payout calendar, reminders, bank files, settlement, pay groups** | **NEXT** | |
+| **4** | **Payables ledger, payout calendar, reminders, bank files, settlement, pay groups** | **IN PROGRESS: 4a DONE**; 4b NEXT; 4c/4d wait for your bank sample files | 4a verified 21 Dec 2026: `npm run e2e:payables` 50/50 (and phase0 52/52, org 45/45, approvals 35/35, expenses 47/47, storage 26/26 re-run). Settlement is entered by hand (with a reason) until 4d reads bank result files. |
 | 5 | Payroll depth and statutory (PT, LWF, F&F, revisions, **weekly / 15-day pay periods**) | NOT STARTED | |
 | 6 | Monthly workflow from branch HR to Finance | NOT STARTED | |
 | 7 | Multi-company SaaS (signup, billing, per-company keys) | NOT STARTED | |
@@ -86,9 +86,9 @@
 
 | # | Feature | Phase | Item |
 |---|---|---|---|
-| F1 | `Payable` ledger with a status per line (approved, batched, released, paid, failed, held, cancelled) | 4 | 4a |
-| F2 | Approved expenses, loans and advances create payables automatically | 4 | 4a |
-| F3 | Salary flows into the ledger, `Payslip.paid` becomes derived | 4 | 4a |
+| F1 | `Payable` ledger with a status per line (approved, batched, released, paid, failed, held, cancelled) | 4 | 4a DONE |
+| F2 | Approved expenses, loans and advances create payables automatically | 4 | 4a DONE |
+| F3 | Salary flows into the ledger, `Payslip.paid` becomes derived | 4 | 4a DONE |
 | F4 | Payout calendar per source (dates, cut-off day) | 4 | 4b |
 | F5 | Scheduler route (`/api/cron/*`) and reminder emails to HR and Finance | 4 | 4b |
 | F6 | Dashboard banner "Next payout 20 Jan: 14 items, ₹86,400" | 4 | 4b |

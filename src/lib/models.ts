@@ -172,7 +172,8 @@ const batchSchema = new Schema(
     st: { type: String, default: "sent" }, ref: String, on: String, at: { type: Date, default: Date.now },
     pby: Schema.Types.ObjectId, pbn: String, pat: Date, // who marked it paid: never the person who made the batch (maker-checker)
     // Phase 4 ledger batches: st = prepared -> released -> paid ("sent" = a batch made before the ledger existed)
-    ledger: Boolean, mode: String, source: String, rby: Schema.Types.ObjectId, rbn: String, rat: Date, why: String },
+    ledger: Boolean, mode: String, source: String, rby: Schema.Types.ObjectId, rbn: String, rat: Date, why: String,
+    paidN: Number, failN: Number, paidTotal: Number }, // ledger batches: st = prepared | released | paid | cancelled
   { versionKey: "__v", optimisticConcurrency: true }
 );
 batchSchema.index({ cid: 1, no: 1 }, { unique: true }); // two batches can never share a number

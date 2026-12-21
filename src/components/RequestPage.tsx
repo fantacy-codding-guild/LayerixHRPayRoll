@@ -22,7 +22,7 @@ export function Steps({ r }: { r: Any }) {
   return (
     <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
       {r.steps.map((s: Any, i: number) => (
-        <span key={i} className={s.st === "approved" ? "text-emerald-700" : s.st === "rejected" ? "text-red-700" : ""}>
+        <span key={i} className={s.st === "approved" ? "text-accent-700" : s.st === "rejected" ? "text-red-700" : ""}>
           {who[s.r] ?? "Approver"}{s.un ? ` (${s.un})` : ""}: {s.st === "pending" ? (s.esc ? "waiting, overdue" : "waiting") : `${s.st}${s.bn ? ` by ${s.bn}` : ""}${s.oboN ? ` for ${s.oboN}` : ""}`}{s.nt ? ` ("${s.nt}")` : ""}
         </span>
       ))}

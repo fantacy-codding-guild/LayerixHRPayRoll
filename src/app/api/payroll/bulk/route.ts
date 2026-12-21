@@ -7,6 +7,7 @@ import { isLocked } from "@/lib/workflow";
 import { audit } from "@/lib/audit";
 import { layout, mailOn, sendBatch } from "@/lib/mail";
 import { monthName } from "@/lib/fmt";
+import { assertSlipsFree, syncSlips } from "@/lib/payables";
 
 // Apply publish / credited / PF-deposited / dates to ALL payslips of a month
 export const POST = handler(async (req: Request) => {
@@ -18,8 +19,11 @@ export const POST = handler(async (req: Request) => {
   if (isLocked(co, m) && set.pub !== undefined) throw new HttpError(423, `${m} is locked. Unlock it to change publishing.`);
 
   // people who are about to see their payslip for the first time
+  if (set.pub !== undefined || set.paid !== undefined || set.payDate !== undefined)
+    await assertSlipsFree((await Payslip.find({ cid: u.cid, m }).select("_id").lean()).map((s: { _id: unknown }) => s._id));
   const fresh = set.pub === true ? await Payslip.find({ cid: u.cid, m, pub: { $ne: true } }).select("uid").lean() : [];
   const r = await Payslip.updateMany({ cid: u.cid, m }, { $set: set });
+  await syncSlips(u.cid, { m }, u);
   await audit(u, "bulk", "payroll", m, `${m}: ${Object.entries(set).map(([k, v]) => `${k}=${v}`).join(", ")} (${r.modifiedCount} payslips)`);
 
   let emailed = 0;

@@ -101,19 +101,22 @@ try {
 
   console.log("\n[4] Two people batching the same items: exactly one succeeds");
   await login("fin", P.fin.email);
-  const ids = [String(R[0]._id), String(R[1]._id)];
+  r = await call("hr", "GET", "/api/payables");
+  check("approved claims made before the ledger appear in it", r.status === 200 && R.every((q) => r.j.items.some((i) => i.label && i.amount === q.d.amt)), `${r.status} ${r.j.error ?? r.j.items?.length}`);
+  const pay = async (q) => String((await C("payables").findOne({ sourceId: q._id }))._id);
+  const ids = [await pay(R[0]), await pay(R[1])];
   const [x1, x2] = await Promise.all([call("hr", "POST", "/api/batches", { ids }), call("fin", "POST", "/api/batches", { ids })]);
   check("one 200 and one refusal", [x1.status, x2.status].sort().join() === "200,409", `${x1.status} ${x1.j.error ?? ""} / ${x2.status} ${x2.j.error ?? ""}`);
-  check("exactly one batch exists and both items point to it", (await C("batches").countDocuments({ cid })) === 1 && new Set((await C("reqs").find({ _id: { $in: [R[0]._id, R[1]._id] } }).toArray()).map((q) => String(q.pay?.batch))).size === 1);
-  const [y1, y2] = await Promise.all([call("hr", "POST", "/api/batches", { ids: [String(R[2]._id)] }), call("hr", "POST", "/api/batches", { ids: [String(R[3]._id)] })]);
+  check("exactly one batch exists and both payments point to it", (await C("batches").countDocuments({ cid })) === 1 && new Set((await C("payables").find({ sourceId: { $in: [R[0]._id, R[1]._id] } }).toArray()).map((q) => String(q.batchId))).size === 1);
+  const [y1, y2] = await Promise.all([call("hr", "POST", "/api/batches", { ids: [await pay(R[2])] }), call("hr", "POST", "/api/batches", { ids: [await pay(R[3])] })]);
   check("two different batches made at the same moment get different numbers", y1.status === 200 && y2.status === 200 && y1.j.no !== y2.j.no, `${y1.status} ${y2.status} ${y1.j.no} ${y2.j.no}`);
-  const batch = await C("batches").findOne({ cid, items: R[2]._id }); // made by HR
+  const batch = await C("batches").findOne({ cid, _id: (await C("payables").findOne({ sourceId: R[2]._id })).batchId }); // made by HR
   const maker = "hr", checker = "fin";
 
   console.log("\n[5] Maker-checker and two-step login on payments");
-  r = await call(maker, "POST", `/api/batches/${batch._id}/paid`, { ref: "UTR123456" });
-  check("the batch creator gets 'not allowed' marking their own batch paid", r.status === 403 && /maker-checker/.test(r.j.error), `${r.status} ${r.j.error}`);
-  r = await call(checker, "POST", `/api/batches/${batch._id}/paid`, { ref: "UTR123456" });
+  r = await call(maker, "POST", `/api/batches/${batch._id}/release`);
+  check("the batch creator gets 'not allowed' releasing their own batch", r.status === 403 && /maker-checker/.test(r.j.error), `${r.status} ${r.j.error}`);
+  r = await call(checker, "POST", `/api/batches/${batch._id}/release`);
   check("the other person without two-step login is refused", r.status === 403 && /two-step/i.test(r.j.error), `${r.status} ${r.j.error}`);
   r = await call("hr", "POST", "/api/payroll/bulk", { m: month, paid: true });
   check("marking salary credited without two-step login is refused", r.status === 403, `${r.status} ${r.j.error}`);
@@ -133,12 +136,14 @@ try {
   check("the right code turns it on and shows 10 recovery codes once; this session counts as two-step", r.status === 200 && recovery.length === 10 && r.setCookie, `${r.status} ${recovery.length} ${r.setCookie}`);
   const stored = await C("users").findOne({ _id: P[checker]._id });
   check("the key is stored encrypted and recovery codes only as hashes", stored.mfa.on && stored.mfa.key !== key && !stored.mfa.rc.includes(recovery[0]), "");
-  r = await call(checker, "POST", `/api/batches/${batch._id}/paid`, { ref: "UTR123456" });
-  check("the checker, with two-step login, marks the batch paid", r.status === 200, `${r.status} ${r.j.error}`);
-  const paid = await C("reqs").find({ _id: { $in: batch.items } }).toArray();
+  r = await call(checker, "POST", `/api/batches/${batch._id}/release`);
+  check("the checker, with two-step login, releases the batch", r.status === 200, `${r.status} ${r.j.error}`);
+  r = await call(checker, "POST", `/api/batches/${batch._id}/paid`, { ref: "UTR123456", reason: "Checked the bank statement" });
+  check("...and records the bank's result", r.status === 200 && r.j.paid === 1, `${r.status} ${r.j.error}`);
+  const paid = await C("reqs").find({ _id: R[2]._id }).toArray();
   const b2 = await C("batches").findOne({ _id: batch._id });
-  check("items are paid with the reference; the batch records who checked it", paid.every((q) => q.st === "paid" && q.pay.ref === "UTR123456") && String(b2.pby) === String(P[checker]._id), JSON.stringify(paid.map((q) => q.st)));
-  r = await call(checker, "POST", `/api/batches/${batch._id}/paid`, { ref: "UTR999999" });
+  check("items are paid with the reference; the batch records who released and settled it", paid.every((q) => q.st === "paid" && q.pay.ref === "UTR123456") && String(b2.pby) === String(P[checker]._id) && String(b2.rby) === String(P[checker]._id), JSON.stringify(paid.map((q) => q.st)));
+  r = await call(checker, "POST", `/api/batches/${batch._id}/paid`, { ref: "UTR999999", reason: "Checked the bank statement" });
   check("marking it paid twice is refused", r.status === 400, `${r.status}`);
 
   console.log("\n[7] Signing in with two-step login");
