@@ -77,7 +77,7 @@ Deleting a company's `dek` makes its encrypted values unreadable everywhere, bac
 
 ## Attendance devices and GPS
 
-HR → Devices and GPS: turn on GPS check-in and add offices (latitude, longitude, radius); coordinates are kept for the chosen number of days (default 90) and stored rounded to about 11 m. HR sees the office and distance, never coordinates.
+Check-in locations (name, place, radius) are set by whoever manages the people concerned: HR and the owner for anyone (one company-wide location is all a small company without branches needs), branch and department managers for their unit, team leads for their team, and line managers for their direct reports (permission *Set check-in locations*, under Organisation and roles). Each person can check in at the company-wide locations plus those of their branch, department, team and manager. HR sets the company policy under HR → Check-in locations and devices: on / off, how long coordinates are kept (default 90 days) and the accuracy needed. Coordinates are stored rounded to about 11 m; HR and managers see the location name and distance, never coordinates.
 Biometric devices: create a key per device or gateway (shown once), then the device sends `POST /api/biometric/events` with `x-api-key` and `{ "events": [{ "id", "code", "ts", "dir"? }] }` (up to 500). The same event id is ignored if sent again; events older than 7 days or in the future are refused. `code` is the person's *Biometric device number*, else their employee ID. Days filled by a manager or HR and locked months are never changed.
 
 ## Deploying (Docker / Kubernetes)

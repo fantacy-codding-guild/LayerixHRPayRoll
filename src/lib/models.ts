@@ -41,8 +41,8 @@ const companySchema = new Schema(
     departments: [String],
     weeklyOff: { type: [Number], default: [0] }, // 0 = Sunday ... 6 = Saturday
     holidays: [new Schema({ d: String, n: String, br: String }, { _id: false })], // br empty = all branches
-    // Phase 8.3: GPS check-in. sites = offices (r = radius in metres); keepDays = how long coordinates are kept
-    geo: { on: Boolean, keepDays: Number, maxAcc: Number, sites: [new Schema({ name: String, lat: Number, lng: Number, r: Number })] },
+    // Phase 8.3: GPS check-in policy; keepDays = how long coordinates are kept
+    geo: { on: Boolean, keepDays: Number, maxAcc: Number }, // the locations themselves: GeoSite (set by HR and managers)
     leaveTypes: [new Schema({ c: String, n: String, q: Number, p: String, enc: Boolean }, { _id: false })], // p = cl | ml | lop | none
     components: [new Schema({ k: String, n: String, t: String }, { _id: false })], // t = e (earning) | d (deduction)
     mail: {
@@ -300,6 +300,7 @@ const roleSchema = new Schema(
     perms: [String],
     defaultScope: { type: String, default: "self" },
     upg: Number, // permission upgrades already applied to this seeded role
+    sitesUpg: Number, // 1 = attendance.sites added once (Phase 8.3); HR may remove it afterwards
   },
   { timestamps: true }
 );
@@ -521,6 +522,16 @@ const deviceSchema = new Schema({
 deviceSchema.index({ uid: 1, revokedAt: 1 });
 deviceSchema.index({ fcm: 1 }, { sparse: true });
 export const Device = models.Device || model("Device", deviceSchema);
+
+// Phase 8.3: check-in locations. scope says who checks in here: company = everyone; branch / dept / team = that unit
+// (by id, plus the name for companies not yet on the new organisation); mgr = that manager's direct reports.
+const geoSiteSchema = new Schema({
+  cid: { type: Schema.Types.ObjectId, required: true }, name: { type: String, required: true }, lat: Number, lng: Number, r: Number,
+  scope: { type: String, required: true }, branchId: Schema.Types.ObjectId, branch: String, deptId: Schema.Types.ObjectId, dept: String,
+  teamId: Schema.Types.ObjectId, mgr: Schema.Types.ObjectId, label: String, by: Schema.Types.ObjectId, bn: String,
+}, { versionKey: false, timestamps: true });
+geoSiteSchema.index({ cid: 1, scope: 1 });
+export const GeoSite = models.GeoSite || model("GeoSite", geoSiteSchema);
 
 // Phase 8.4: biometric devices. A key per device (or per gateway), stored hashed; events are idempotent by device event id.
 const bioKeySchema = new Schema({ cid: { type: Schema.Types.ObjectId, required: true }, name: String, kh: { type: String, unique: true }, pre: String,

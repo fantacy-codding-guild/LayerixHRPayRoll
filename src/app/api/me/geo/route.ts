@@ -5,6 +5,7 @@ import { handler, body, ok } from "@/lib/api";
 import { requireUser } from "@/lib/auth";
 import { DEFAULT_KEEP_DAYS, GEO_NOTICE, GEO_NOTICE_V } from "@/lib/geo";
 import { audit } from "@/lib/audit";
+import { sitesForEmp } from "@/lib/geosites";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type A = any;
@@ -16,7 +17,7 @@ export const GET = handler(async () => {
   const [co, me] = await Promise.all([Company.findById(u.cid).select("geo").lean<A>(), User.findById(u._id).select("geoOk").lean<A>()]);
   return ok({
     on: !!co?.geo?.on, notice: GEO_NOTICE, v: GEO_NOTICE_V, keepDays: co?.geo?.keepDays ?? DEFAULT_KEEP_DAYS,
-    consent: me?.geoOk?.v === GEO_NOTICE_V, consentAt: me?.geoOk?.at ?? null, sites: (co?.geo?.sites ?? []).map((s: A) => s.name),
+    consent: me?.geoOk?.v === GEO_NOTICE_V, consentAt: me?.geoOk?.at ?? null, sites: (await sitesForEmp(u.cid, u)).map((s) => s.name),
   });
 });
 

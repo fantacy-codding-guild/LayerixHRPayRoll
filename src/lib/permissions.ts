@@ -8,7 +8,7 @@ export const PERMS = [
   "payable.view", "payment.prepare", "payment.release",
   "payroll.run", "payroll.publish", "report.statutory",
   "settings.edit", "role.manage", "audit.view", "data.export_full", "payroll.schedule",
-  "document.view", "document.edit", "storage.manage",
+  "document.view", "document.edit", "storage.manage", "attendance.sites",
 ] as const;
 export type Perm = (typeof PERMS)[number];
 
@@ -21,6 +21,7 @@ export const PERM_LABEL: Record<Perm, string> = {
   "settings.edit": "Edit company settings and organisation", "role.manage": "Manage roles and assignments", "audit.view": "View audit log", "data.export_full": "Download full backup (unmasked PAN and bank numbers)", "payroll.schedule": "Set payout calendars and pay groups",
   "document.view": "View employee documents (not confidential ones)", "document.edit": "Upload, verify and remove employee documents, including confidential ones",
   "storage.manage": "Set up document storage (SharePoint, NAS, S3)",
+  "attendance.sites": "Set check-in locations and their radius (for the people they manage)",
 };
 
 /** Narrowest first. */
@@ -28,12 +29,12 @@ export const SCOPES = ["self", "team", "dept", "branch", "company"] as const;
 export type Scope = (typeof SCOPES)[number];
 export const SCOPE_LABEL: Record<Scope, string> = { self: "Own records", team: "Their team", dept: "Their department", branch: "Their branch", company: "Whole company" };
 
-const MANAGE: Perm[] = ["employee.view", "attendance.view", "attendance.fill", "leave.approve", "expense.approve", "expense.view_team"];
+const MANAGE: Perm[] = ["employee.view", "attendance.view", "attendance.fill", "leave.approve", "expense.approve", "expense.view_team", "attendance.sites"];
 
 /** Seeded into every company. HR may edit the permissions of any system role except hr_admin, and add their own roles. */
 export const SYSTEM_ROLES: { key: string; name: string; perms: Perm[]; defaultScope: Scope }[] = [
   { key: "hr_admin", name: "HR Admin", perms: [...PERMS], defaultScope: "company" },
-  { key: "md", name: "MD / Owner", perms: ["employee.view", "salary.view", "attendance.view", "payable.view", "report.statutory", "audit.view"], defaultScope: "company" },
+  { key: "md", name: "MD / Owner", perms: ["employee.view", "salary.view", "attendance.view", "payable.view", "report.statutory", "audit.view", "attendance.sites"], defaultScope: "company" },
   { key: "finance", name: "Finance", perms: ["employee.view", "payable.view", "payment.prepare", "payment.release", "report.statutory", "payroll.schedule", "document.view", "storage.manage"], defaultScope: "company" },
   { key: "main_branch_manager", name: "Main Branch Manager", perms: MANAGE, defaultScope: "company" },
   { key: "branch_manager", name: "Branch Manager", perms: MANAGE, defaultScope: "branch" },

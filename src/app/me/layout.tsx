@@ -16,6 +16,7 @@ export default async function EmpLayout({ children }: { children: React.ReactNod
   const today = todayIST();
   // approvers: old-style managers, anyone holding an approval permission (unit heads, assigned roles), or an active delegate
   const seesSpend = widest(actor, "expense.view_team") !== null; // employees' own grant doesn't include it
+  const setsSites = (widest(actor, "attendance.sites") ?? "self") !== "self"; // managers and team leads (Phase 8.3)
   const isMgr = !!u.mscope || can(actor, "leave.approve") || can(actor, "expense.approve") ||
     !!(await User.exists({ cid: u.cid, mgr: u._id, exited: { $ne: true } })) ||
     !!(await Delegation.exists({ cid: u.cid, toUid: u._id, fromDate: { $lte: today }, toDate: { $gte: today } }));
@@ -33,6 +34,7 @@ export default async function EmpLayout({ children }: { children: React.ReactNod
     { href: "/me/tax", label: "Tax declaration", icon: "file" },
     { href: "/me/documents", label: "My documents", icon: "file" },
     ...(isMgr ? ([{ section: "My team" }, { href: "/me/approvals", label: "Approvals", icon: "inbox", badge: true }, { href: "/me/delegation", label: "Away? Hand off approvals", icon: "users" }, ...(seesSpend ? [{ href: "/me/spend", label: "Team spend", icon: "chart" }] : []), { href: "/me/team", label: "Team attendance", icon: "users" }] as NavEntry[]) : []),
+    ...(setsSites ? ([...(isMgr ? [] : [{ section: "My team" }]), { href: "/me/locations", label: "Check-in locations", icon: "company" }] as NavEntry[]) : []),
     ...(u.fin ? ([{ section: "Finance" }, { href: "/me/payroll-review", label: "Payroll from HR", icon: "inbox" }, { href: "/me/payments", label: "Payments", icon: "download" }, { href: "/me/payouts", label: "Payout calendar", icon: "calendar" }, { href: "/me/bank-formats", label: "Bank file formats", icon: "file" }, { href: "/me/employee-documents", label: "Employee documents", icon: "file" }, { href: "/me/file-storage", label: "Document storage", icon: "file" }] as NavEntry[]) : []),
     { section: "Company" },
     { href: "/me/helpdesk", label: "Help desk", icon: "chat" },

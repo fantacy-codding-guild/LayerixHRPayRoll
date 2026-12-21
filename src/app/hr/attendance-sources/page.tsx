@@ -1,73 +1,12 @@
 "use client";
 import { useEffect, useState } from "react";
 import { api } from "@/lib/client";
-import { Badge, Btn, Card, Check, Empty, Msg, PageHeader, inputCls } from "@/components/ui";
+import { Badge, Btn, Card, Empty, Msg, PageHeader, inputCls } from "@/components/ui";
+import { SitesCard } from "@/components/SitesCard";
 
-type Site = { name: string; lat: number | string; lng: number | string; r: number | string };
-type Geo = { on: boolean; keepDays: number; maxAcc: number; sites: Site[] };
 type Key = { _id: string; name: string; pre: string; bn?: string; at: string; last?: string; n: number };
 type Bio = { keys: Key[]; week: Record<string, number>; unknownCodes: string[] };
 const day = (d?: string) => (d ? new Date(d).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" }) : "never");
-
-function GeoSettings() {
-  const [g, setG] = useState<Geo | null>(null);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState("");
-  const [ok, setOk] = useState("");
-  useEffect(() => { api<Geo>("/api/settings/geo").then(setG).catch((e) => setErr(e.message)); }, []);
-  if (!g) return <Card title="GPS check-in"><Msg err={err} /></Card>;
-  const set = (p: Partial<Geo>) => setG({ ...g, ...p });
-  const setSite = (i: number, p: Partial<Site>) => set({ sites: g.sites.map((s, j) => (j === i ? { ...s, ...p } : s)) });
-  function here(i: number) {
-    setErr("");
-    navigator.geolocation?.getCurrentPosition((p) => setSite(i, { lat: +p.coords.latitude.toFixed(6), lng: +p.coords.longitude.toFixed(6) }),
-      () => setErr("Couldn't read this computer's location. Paste the office's coordinates from Google Maps instead."), { enableHighAccuracy: true, timeout: 15000 });
-  }
-  async function save() {
-    setErr(""); setOk(""); setBusy(true);
-    try {
-      const sites = g!.sites.map((s) => ({ name: s.name, lat: Number(s.lat), lng: Number(s.lng), r: Math.round(Number(s.r)) }));
-      setG(await api<Geo>("/api/settings/geo", "PUT", { on: g!.on, keepDays: Number(g!.keepDays), maxAcc: Number(g!.maxAcc), sites }));
-      setOk("Saved.");
-    } catch (x) { setErr((x as Error).message); } finally { setBusy(false); }
-  }
-  return (
-    <Card title="GPS check-in" subtitle="Employees check in from their phone when they are at an office. They must first agree to a location notice; the location is read only at that moment.">
-      <Msg err={err} ok={ok} />
-      <Check label="Employees can check in with their phone's location" checked={g.on} onChange={(e) => set({ on: e.target.checked })} />
-      <div className="mt-4 grid gap-4 sm:grid-cols-2">
-        <label className="block text-sm text-slate-700">Keep locations for (days)
-          <input type="number" min={7} max={365} value={g.keepDays} onChange={(e) => set({ keepDays: Number(e.target.value) })} className={`${inputCls} mt-1`} />
-          <span className="mt-1 block text-xs text-slate-500">Then the coordinates are deleted; the office name and times stay as attendance.</span>
-        </label>
-        <label className="block text-sm text-slate-700">Least accuracy accepted (metres)
-          <input type="number" min={20} max={500} value={g.maxAcc} onChange={(e) => set({ maxAcc: Number(e.target.value) })} className={`${inputCls} mt-1`} />
-          <span className="mt-1 block text-xs text-slate-500">Fixes rougher than this are refused. 100 m suits most phones.</span>
-        </label>
-      </div>
-      <p className="mb-2 mt-6 text-sm font-medium text-slate-800">Offices</p>
-      {!g.sites.length && <p className="text-sm text-slate-500">No offices yet.</p>}
-      <div className="space-y-3">
-        {g.sites.map((s, i) => (
-          <div key={i} className="grid items-end gap-2 rounded-lg border border-slate-200 p-3 sm:grid-cols-[1.4fr_1fr_1fr_0.7fr_auto]">
-            <label className="text-xs text-slate-600">Name<input value={s.name} onChange={(e) => setSite(i, { name: e.target.value })} className={`${inputCls} mt-1`} /></label>
-            <label className="text-xs text-slate-600">Latitude<input value={s.lat} inputMode="decimal" onChange={(e) => setSite(i, { lat: e.target.value })} className={`${inputCls} mt-1`} /></label>
-            <label className="text-xs text-slate-600">Longitude<input value={s.lng} inputMode="decimal" onChange={(e) => setSite(i, { lng: e.target.value })} className={`${inputCls} mt-1`} /></label>
-            <label className="text-xs text-slate-600">Radius (m)<input value={s.r} inputMode="numeric" onChange={(e) => setSite(i, { r: e.target.value })} className={`${inputCls} mt-1`} /></label>
-            <div className="flex gap-1">
-              <Btn type="button" variant="ghost" onClick={() => here(i)} title="Use this computer's location">Here</Btn>
-              <Btn type="button" variant="ghost" onClick={() => set({ sites: g.sites.filter((_, j) => j !== i) })}>Remove</Btn>
-            </div>
-          </div>
-        ))}
-      </div>
-      <div className="mt-4 flex flex-wrap gap-2">
-        <Btn type="button" variant="sec" onClick={() => set({ sites: [...g.sites, { name: "", lat: "", lng: "", r: 150 }] })}>Add office</Btn>
-        <Btn type="button" disabled={busy} onClick={save}>Save GPS settings</Btn>
-      </div>
-    </Card>
-  );
-}
 
 function BioKeys() {
   const [b, setB] = useState<Bio | null>(null);
@@ -128,7 +67,7 @@ export default function Page() {
   return (
     <>
       <PageHeader title="Attendance devices and GPS" subtitle="Other ways attendance is marked: phone check-in at an office, and biometric devices." />
-      <div className="space-y-8"><GeoSettings /><BioKeys /></div>
+      <div className="space-y-8"><SitesCard /><BioKeys /></div>
     </>
   );
 }

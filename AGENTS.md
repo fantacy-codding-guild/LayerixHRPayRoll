@@ -1,3 +1,43 @@
+# Layerix HR & Payroll: guide for coding agents
+
+Multi-company HR, payroll, attendance, expenses and payments for Indian companies. Next.js 16 App Router + MongoDB
+(Mongoose 9), Tailwind v4 with the peacock palette. Current release: see `package.json` version and the `vX.Y.0` git tags.
+Plan and status of every phase: `layerix-master-plan-status-and-feature-map.md`. Setup, env variables and operations: `README.md`.
+
+## Where things are
+
+- `src/app/api/**/route.ts`: API routes. `src/app/hr`, `src/app/me`, `src/app/platform`: HR / manager, employee and platform-operator pages.
+- `src/lib/`: all logic. Key files: `models.ts` (every schema), `auth.ts` (sessions), `org.ts` + `permissions.ts` (who may do what),
+  `payroll.ts` / `payservice.ts` (pay maths), `workflow.ts` (approvals), `payables.ts` (ledger), `crypto.ts` + `keys.ts` (encryption).
+- `tests/*.test.mjs`: unit tests (`npm test`). They import `.ts` files directly, so relative imports in tested libs need the `.ts` extension.
+- `scripts/e2e-*.mjs`: end-to-end suites. `scripts/migrate-*.mjs`: migrations (dry run by default).
+- `.claude/skills/`: payroll-rules, permissions, phase-4-ledger. Read the matching one before changing that area.
+
+## Rules for code
+
+- Route files export only HTTP handlers (`GET`, `POST`, ...). Shared schemas and helpers go in `src/lib/`.
+- Wrap handlers in `handler()` from `lib/api.ts`, validate input with zod through `body()`, throw `HttpError` for user-facing errors.
+- Every query is limited to the caller's company (`cid`). Check access with `requirePerm` / `loadActor` + `can` / `reachFilter`,
+  never by role name alone. `npm run e2e:tenancy` attacks every route from another company.
+- Write an `audit()` row for every change a person makes. Audit rows are never deleted.
+- Secrets (PAN, bank account, two-step keys, storage passwords) use the `secret` schema type (encrypted). Never log or email them.
+- Payroll changes need a test with a fixed expected payslip; statutory values are marked `CA-CONFIRM`; locked months are never edited.
+- Dates are IST (`lib/dates.ts`); validate real calendar days (29 February) with `realDayZ`.
+
+## Commands
+
+- `npm run dev`, `npx next build`, `npm test`, `npx tsc --noEmit` (errors under `.next/types` are stale build output).
+- E2E: build, start `next start -p 3100` with `MONGODB_URI` pointing at a database whose name ends in `_e2e`, then
+  `E2E_MONGODB_URI=<same> npm run e2e:<suite>`. Run `e2e:phase0` first after each server start. Suites drop that database.
+  Phase 7 needs `SIGNUP_OPEN=true TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA PLATFORM_ADMINS=ops@platform-e2e.test COMPANY_KEYS=on`;
+  phases 7 and 8 also need `CRON_SECRET=e2e-cron-secret`.
+
+## Safety
+
+- `.env.local` points at the real database. Never run e2e suites, the demo seed or `--apply` migrations against it without the owner's explicit OK.
+- Never commit `.env*` (except `.env.example`) or `.claude/settings.local.json`. Commit and push only when asked; tag each finished phase.
+- The owner tests at the end, not mid-build: build features fully, then run the suites.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 ## This is NOT the Next.js you know

@@ -7,6 +7,7 @@ import { isLocked } from "@/lib/workflow";
 import { nowTimeIST, todayIST } from "@/lib/dates";
 import { atSite, DEFAULT_MAX_ACC, GEO_NOTICE_V, rejectFix, round4 } from "@/lib/geo";
 import { limited } from "@/lib/ratelimit";
+import { sitesForEmp } from "@/lib/geosites";
 import { audit } from "@/lib/audit";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -23,7 +24,7 @@ export const POST = handler(async (req: Request) => {
     dir: z.enum(["in", "out"]), lat: z.number(), lng: z.number(), acc: z.number().nonnegative().max(100000),
     ts: z.number().int().positive(), mock: z.boolean().optional(),
   }));
-  if (await limited(`checkin:${u._id}`, 10, 60_000)) throw new HttpError(429, "Too many tries. Wait a minute.");
+  if (await limited(`checkin:${u._id}`, 20, 60_000)) throw new HttpError(429, "Too many tries. Wait a minute.");
   await db();
   const [co, me] = await Promise.all([
     Company.findById(u.cid).select("geo lockedMonths").lean<A>(),
@@ -42,7 +43,7 @@ export const POST = handler(async (req: Request) => {
     if (f.mock || /previous check-in/.test(why)) await audit(u, "checkin-refused", "attendance", u._id, why.slice(0, 120));
     throw new HttpError(400, why);
   }
-  const at = atSite(co.geo.sites ?? [], f);
+  const at = atSite(await sitesForEmp(u.cid, u), f); // everyone's + their branch / department / team / manager's locations
   if (!at.ok) throw new HttpError(400, at.why);
 
   const fix = { la: round4(f.lat), lo: round4(f.lng), acc: Math.round(f.acc), site: at.site.name, dist: at.dist, at: new Date(now) };

@@ -32,14 +32,20 @@ await C("companies").insertMany([
   { _id: cidB, name: "E2E Other Co", orgV2: false, weeklyOff: [0], mail: { invite: false, published: false, approvals: false } },
 ]);
 const pw = await hashPw("Phone-Passw0rd!");
+const BR = { blr: { _id: new ObjectId(), cid, name: "Bengaluru", active: true }, pune: { _id: new ObjectId(), cid, name: "Pune", active: true } };
+await C("branches").insertMany(Object.values(BR));
 const mk = (o) => ({ _id: new ObjectId(), cid, active: true, exited: false, tv: 0, role: "emp", ...o });
 const P = {
   hr: mk({ email: "hr@p8-e2e.test", name: "HR Eight", role: "hr", pw }),
-  emp: mk({ email: "emp@p8-e2e.test", name: "Ravi Phone", eid: "E801", doj: "2025-01-01", pw }),
+  bm: mk({ email: "bm@p8-e2e.test", name: "Pune Manager", eid: "E800", doj: "2025-01-01", pw, mscope: "branch", branch: "Pune", branchId: BR.pune._id }),
+  lead: mk({ email: "lead@p8-e2e.test", name: "Line Lead", eid: "E810", doj: "2025-01-01", pw, branch: "Bengaluru", branchId: BR.blr._id }),
+  emp: mk({ email: "emp@p8-e2e.test", name: "Ravi Phone", eid: "E801", doj: "2025-01-01", pw, branch: "Bengaluru", branchId: BR.blr._id }),
+  pune: mk({ email: "pune@p8-e2e.test", name: "Pune Person", eid: "E811", doj: "2025-01-01", pw, branch: "Pune", branchId: BR.pune._id }),
   emp2: mk({ email: "emp2@p8-e2e.test", name: "Sita Bio", eid: "E802", bioId: "77", doj: "2025-01-01", pw }),
   emp3: mk({ email: "emp3@p8-e2e.test", name: "Manual Day", eid: "E803", doj: "2025-01-01", pw }),
   other: mk({ cid: cidB, email: "x@other-e2e.test", name: "Other Co Emp", eid: "E801", doj: "2025-01-01", pw }),
 };
+P.emp.mgr = P.lead._id; // Ravi reports to the line lead
 await C("users").insertMany(Object.values(P));
 
 let pass = 0, fail = 0;
@@ -123,16 +129,39 @@ try {
   r = await call("POST", "/api/attendance/checkin", { bearer: t5.access, body: at() });
   check("off until HR turns it on", r.status === 403);
   const hrC = await sid(P.hr);
-  r = await call("PUT", "/api/settings/geo", { cookie: hrC, body: { on: true, keepDays: 90, maxAcc: 100, sites: [] } });
-  check("can't turn on without an office", r.status === 400);
-  r = await call("PUT", "/api/settings/geo", { cookie: hrC, body: { on: true, keepDays: 90, maxAcc: 100, sites: [{ name: OFFICE.name, lat: OFFICE.lat, lng: OFFICE.lng, r: OFFICE.r }] } });
-  check("HR turns it on with one office", r.status === 200);
-  r = await call("PUT", "/api/settings/geo", { cookie: await sid(P.emp), body: { on: false, keepDays: 90, maxAcc: 100, sites: [] } });
+  r = await call("PUT", "/api/settings/geo", { cookie: hrC, body: { on: true, keepDays: 90, maxAcc: 100 } });
+  check("HR turns GPS check-in on", r.status === 200);
+  r = await call("PUT", "/api/settings/geo", { cookie: await sid(P.emp), body: { on: false, keepDays: 90, maxAcc: 100 } });
   check("an employee can't change GPS settings", r.status === 403 || r.status === 401);
+  const site = (o) => ({ name: OFFICE.name, lat: OFFICE.lat, lng: OFFICE.lng, r: OFFICE.r, scope: "company", ...o });
+  r = await call("GET", "/api/attendance/sites", { cookie: await sid(P.emp) });
+  check("an ordinary employee can't manage locations", r.status === 403);
+  const bmC = await sid(P.bm), leadC = await sid(P.lead);
+  r = await call("GET", "/api/attendance/sites", { cookie: bmC });
+  check("a branch manager may add for their branch only", r.status === 200 && r.j.choices.length === 1 && r.j.choices[0].label === "Branch: Pune" && r.j.canPolicy === false, JSON.stringify(r.j.choices));
+  r = await call("POST", "/api/attendance/sites", { cookie: bmC, body: site({ name: "Pune office", scope: "company" }) });
+  check("... not for the whole company", r.status === 403);
+  r = await call("POST", "/api/attendance/sites", { cookie: bmC, body: site({ name: "Bengaluru by Pune mgr", scope: "branch", unitId: String(BR.blr._id) }) });
+  check("... and not for another branch", r.status === 403);
+  r = await call("POST", "/api/attendance/sites", { cookie: bmC, body: site({ name: "Pune office", lat: 18.5204, lng: 73.8567, r: 200, scope: "branch", unitId: String(BR.pune._id) }) });
+  check("branch manager adds the Pune office", r.status === 200);
+  const puneSite = r.j.id;
+  r = await call("GET", "/api/attendance/sites", { cookie: leadC });
+  check("a line manager may add for their direct reports", r.status === 200 && r.j.choices.some((c) => c.scope === "mgr") && !r.j.choices.some((c) => c.scope === "company"), JSON.stringify(r.j.choices));
+  r = await call("POST", "/api/attendance/sites", { cookie: leadC, body: site({ name: "Client site", scope: "mgr", r: 300 }) });
+  check("line manager adds a client site for their reports", r.status === 200);
+  r = await call("DELETE", `/api/attendance/sites/${puneSite}`, { cookie: leadC });
+  check("... and can't touch the Pune office", r.status === 404);
+  r = await call("POST", "/api/attendance/sites", { cookie: hrC, body: site({ r: 150 }) });
+  check("HR adds a company-wide office (works with no branches at all)", r.status === 200);
+  r = await call("GET", "/api/attendance/sites", { cookie: hrC });
+  check("HR sees every location and the policy", r.j.sites.length === 3 && r.j.canPolicy === true);
+  r = await call("GET", "/api/me/geo", { cookie: await sid(P.pune) });
+  check("a Pune employee sees the company office and Pune, not the client site", JSON.stringify(r.j.sites?.sort()) === JSON.stringify([OFFICE.name, "Pune office"].sort()), JSON.stringify(r.j.sites));
   r = await call("POST", "/api/attendance/checkin", { bearer: t5.access, body: at() });
   check("no consent yet -> 403", r.status === 403 && /notice/i.test(r.j.error ?? ""), JSON.stringify(r.j));
   r = await call("GET", "/api/me/geo", { bearer: t5.access });
-  check("the notice, retention and office names (no coordinates)", r.j.on && r.j.notice?.length > 100 && r.j.keepDays === 90 && r.j.sites?.[0] === OFFICE.name && !JSON.stringify(r.j).includes("12.97"));
+  check("the notice, retention and location names (no coordinates)", r.j.on && r.j.notice?.length > 100 && r.j.keepDays === 90 && r.j.sites?.includes(OFFICE.name) && r.j.sites?.includes("Client site") && !r.j.sites?.includes("Pune office") && !JSON.stringify(r.j).includes("12.97"), JSON.stringify(r.j.sites));
   r = await call("POST", "/api/me/geo", { bearer: t5.access, body: { consent: true, v: 0 } });
   check("consent to an old notice version isn't recorded", r.j.consent === false);
   r = await call("POST", "/api/me/geo", { bearer: t5.access, body: { consent: true, v: 1 } });
@@ -144,7 +173,9 @@ try {
   r = await call("POST", "/api/attendance/checkin", { bearer: t5.access, body: at({ ts: Date.now() - 20 * 60_000 }) });
   check("phone clock 20 minutes off refused", r.status === 400 && /clock/.test(r.j.error ?? ""));
   r = await call("POST", "/api/attendance/checkin", { bearer: t5.access, body: at({ lat: 12.99, lng: 77.62 }) });
-  check("3 km away refused, with the distance", r.status === 400 && /m from Bengaluru HQ/.test(r.j.error ?? ""), JSON.stringify(r.j));
+  check("3 km away refused, with the distance", r.status === 400 && /m from (Bengaluru HQ|Client site)/.test(r.j.error ?? ""), JSON.stringify(r.j));
+  r = await call("POST", "/api/attendance/checkin", { bearer: t5.access, body: at({ lat: 18.5205, lng: 73.8568, ts: Date.now() }) });
+  check("Ravi (Bengaluru) can't use the Pune office", r.status === 400, JSON.stringify(r.j));
   r = await call("POST", "/api/attendance/checkin", { bearer: t5.access, body: at() });
   check("checked in at the office", r.status === 200 && r.j.site === OFFICE.name && r.j.dist < 30, JSON.stringify(r.j));
   let row = await C("atts").findOne({ uid: P.emp._id, d: today });

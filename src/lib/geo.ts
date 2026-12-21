@@ -61,7 +61,7 @@ export function rejectFix(f: Fix, now: number, maxAcc: number, prev?: { lat: num
 /** Is the fix close enough to an office? The phone's accuracy is allowed for, up to half the office radius. */
 export function atSite(sites: Site[], f: Fix) {
   const n = nearest(sites, f);
-  if (!n) return { ok: false as const, why: "Your company hasn't set any office locations yet." };
+  if (!n) return { ok: false as const, why: "No check-in location is set for you yet. Ask your manager or HR to add one." };
   const slack = Math.min(f.acc, n.site.r / 2);
   if (n.dist - slack > n.site.r) return { ok: false as const, why: `You are about ${Math.round(n.dist)} m from ${n.site.name}. Check in when you are there.`, near: n };
   return { ok: true as const, site: n.site, dist: Math.round(n.dist) };

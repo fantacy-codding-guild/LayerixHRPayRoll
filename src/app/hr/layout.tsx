@@ -28,7 +28,7 @@ export default async function HrLayout({ children }: { children: React.ReactNode
         { href: "/hr/approval-rules", label: "Approval rules and hand-offs", icon: "sliders" },
         { section: "Time" },
         { href: "/hr/attendance", label: "Attendance", icon: "clock" },
-        { href: "/hr/attendance-sources", label: "Devices and GPS", icon: "clock" },
+        { href: "/hr/attendance-sources", label: "Check-in locations and devices", icon: "clock" },
         { href: "/hr/leave", label: "Leave and holidays", icon: "calendar" },
         { section: "Company" },
         { href: "/hr/announcements", label: "Announcements", icon: "megaphone" },
@@ -42,6 +42,7 @@ export default async function HrLayout({ children }: { children: React.ReactNode
         { href: "/hr", label: "Dashboard", icon: "dashboard" },
         { href: "/hr/reports", label: "Statutory reports", icon: "chart" },
         { href: "/hr/directory", label: "Directory and org chart", icon: "company" },
+        ...(u.role === "md" ? [{ href: "/hr/locations", label: "Check-in locations", icon: "company" } as NavEntry] : []),
         // finance and management: the pages check payment rights themselves (view only for management)
         { section: "Payments" },
         { href: "/hr/payroll-review", label: "Payroll from HR", icon: "inbox" },

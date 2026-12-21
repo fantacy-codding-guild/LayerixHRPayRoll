@@ -26,6 +26,9 @@ export async function ensureSystemRoles(cid: unknown) {
   // one-time upgrades of other seeded roles (applied once, so if HR later removes the permission it stays removed)
   await Role.updateOne({ cid, key: "finance", system: true, upg: { $not: { $gte: 1 } } }, { $addToSet: { perms: "payroll.schedule" }, $set: { upg: 1 } });
   await Role.updateOne({ cid, key: "finance", system: true, upg: { $lt: 2 } }, { $addToSet: { perms: { $each: ["document.view", "storage.manage"] } }, $set: { upg: 2 } });
+  // Phase 8.3: managers, team leads and the owner set check-in locations for the people they manage
+  await Role.updateMany({ cid, system: true, key: { $in: ["md", "main_branch_manager", "branch_manager", "dept_manager", "team_lead"] }, sitesUpg: { $ne: 1 } },
+    { $addToSet: { perms: "attendance.sites" }, $set: { sitesUpg: 1 } });
 }
 
 // Grants are cached briefly, like the session. Changing a role or an assignment calls dropGrants.
