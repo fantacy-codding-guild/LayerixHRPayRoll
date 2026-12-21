@@ -9,6 +9,7 @@ import { holidayDates, notifyNext, snapshotSteps, weeklyOffOf } from "./workflow
 import { isDate, todayIST } from "./dates";
 import { assertCan, loadActor, reachFilter, targetOf } from "./org";
 import { can, holdsRole } from "./permissions";
+import { actingFor } from "./approvals";
 import { deleteReceipt } from "./files";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -202,11 +203,14 @@ export async function assertReceiptAccess(u: SessionUser, fileId: string) {
   const emp: A = await User.findById(line.uid).select("mgr branchId deptId teamId branch dept").lean();
   if (emp && (can(actor, "expense.view_team", targetOf(emp)) || holdsRole(actor, "hr_admin", targetOf(emp)))) return;
   if (line.reqId) {
-    const r: A = await Req.findById(line.reqId).select("steps").lean();
+    const r: A = await Req.findById(line.reqId).select("ty steps").lean();
     if (r?.steps?.some((s: A) => s.uid && String(s.uid) === String(u._id))) return; // a named approver of this claim
-    const today = todayIST(); // ...or their stand-in under an active hand-off
-    const froms = (await Delegation.find({ cid: u.cid, toUid: u._id, fromDate: { $lte: today }, toDate: { $gte: today } }).select("fromUid").lean()).map((x: A) => String(x.fromUid));
-    if (r?.steps?.some((s: A) => s.uid && froms.includes(String(s.uid)))) return;
+    // ...or their stand-in under a hand-off active today that covers this request type (same rule as approving)
+    const today = todayIST();
+    const dg = (await Delegation.find({ cid: u.cid, toUid: u._id, fromDate: { $lte: today }, toDate: { $gte: today } }).select("fromUid toUid fromDate toDate types").lean())
+      .map((x: A) => ({ fromUid: String(x.fromUid), toUid: String(x.toUid), fromDate: x.fromDate, toDate: x.toDate, types: x.types }));
+    const froms = actingFor(String(u._id), dg, today, r?.ty ?? "exp");
+    if (r?.steps?.some((s: A) => s.uid && froms.has(String(s.uid)))) return;
     if (r?.steps?.some((s: A) => s.role && emp && holdsRole(actor, s.role, targetOf(emp)))) return;
   }
   throw new HttpError(404, "Not found");
