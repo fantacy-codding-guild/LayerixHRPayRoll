@@ -1,4 +1,5 @@
 "use client";
+import { DevicesCard } from "./DevicesCard";
 import { FormEvent, useState } from "react";
 import { api } from "@/lib/client";
 import { Badge, Btn, Card, Input, Msg, PageHeader } from "./ui";
@@ -37,6 +38,7 @@ export default function SecurityForm() {
           </form>
         </Card>
         <TwoStep />
+        <div className="lg:col-span-2"><DevicesCard /></div>
       </div>
     </>
   );

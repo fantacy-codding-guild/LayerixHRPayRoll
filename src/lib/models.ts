@@ -2,7 +2,16 @@ import { Schema, model, models } from "mongoose";
 import { enc, dec } from "./crypto";
 
 const opts = { versionKey: false as const, toJSON: { getters: true }, toObject: { getters: true } };
-const secret = { type: String, set: enc, get: dec };
+// Encrypted with the record's company key when it is loaded (lib/keys.ts), else with DATA_KEY. `this` is the document,
+// or the query for update calls; a cid we can't read plainly falls back to DATA_KEY, which still decrypts.
+const HEX24 = /^[0-9a-f]{24}$/i;
+function cidOf(t: unknown): string {
+  const o = t as { cid?: unknown; getFilter?: () => { cid?: unknown }; getUpdate?: () => { cid?: unknown; $set?: { cid?: unknown } } } | undefined;
+  const c = o?.getFilter ? (o.getFilter()?.cid ?? o.getUpdate?.()?.$set?.cid ?? o.getUpdate?.()?.cid) : o?.cid;
+  const v = c ? String(c) : "";
+  return HEX24.test(v) ? v : "";
+}
+const secret = { type: String, set(this: unknown, v?: string | null) { return enc(v, cidOf(this)); }, get: dec };
 
 const companySchema = new Schema(
   {
@@ -16,6 +25,12 @@ const companySchema = new Schema(
     pfCeiling: { type: Boolean, default: true }, // PF on max Rs 15,000 wage
     adminPct: { type: Number, default: 1 },      // admin charges = this % of basic salary
     epfo: { type: Boolean, default: false },     // EPFO charges: admin 0.50% + EDLI 0.50% of PF wages (instead of adminPct)
+    // Phase 7.8 / 7.9: platform suspension, and a requested deletion (purged at `due` unless cancelled)
+    suspended: { at: Date, by: String, reason: String },
+    deletion: { at: Date, by: Schema.Types.ObjectId, bn: String, due: Date },
+    legalHold: { at: Date, by: String, reason: String }, // nothing of this company may be deleted while set (court order, tax inquiry)
+    brandColor: String, logoAt: Date,              // Phase 7.5 branding: accent colour (#rrggbb); when the logo (collection logos) last changed
+    dek: { type: String, select: false }, dekOld: { type: String, select: false }, dekAt: { type: Date, select: false },          // Phase 7.4: this company's data key, wrapped with DATA_KEY. Never sent out.
     finFlow: { type: Boolean, default: false },  // Phase 6: payroll is published only when Finance confirms a submission
     lwfAuto: { type: Boolean, default: false },  // Labour Welfare Fund from the branch state (rates to confirm with the CA)
     bonusPct: { type: Number, default: 8.33 },   // statutory bonus % (8.33 to 20)
@@ -26,6 +41,8 @@ const companySchema = new Schema(
     departments: [String],
     weeklyOff: { type: [Number], default: [0] }, // 0 = Sunday ... 6 = Saturday
     holidays: [new Schema({ d: String, n: String, br: String }, { _id: false })], // br empty = all branches
+    // Phase 8.3: GPS check-in. sites = offices (r = radius in metres); keepDays = how long coordinates are kept
+    geo: { on: Boolean, keepDays: Number, maxAcc: Number, sites: [new Schema({ name: String, lat: Number, lng: Number, r: Number })] },
     leaveTypes: [new Schema({ c: String, n: String, q: Number, p: String, enc: Boolean }, { _id: false })], // p = cl | ml | lop | none
     components: [new Schema({ k: String, n: String, t: String }, { _id: false })], // t = e (earning) | d (deduction)
     mail: {
@@ -102,6 +119,8 @@ const userSchema = new Schema(
     fnf: Schema.Types.Mixed,          // saved full-and-final settlement
     tax: { fy: String, regime: String, d80c: Number, d80d: Number, rent: Number, hli: Number, nps: Number, oth: Number, at: Date },
     // soft delete: the record, payslips, requests and attendance stay; the email is freed (original kept in delEmail)
+    geoOk: { at: Date, v: Number },
+    bioId: String, // Phase 8.4: this person's user number on the biometric device, when it isn't the employee code // Phase 8.3: consent to the location notice (version v); unset = no consent
     deletedAt: Date, deletedBy: Schema.Types.ObjectId, delReason: String, delEmail: String, legalHold: { type: Boolean, default: false },
     // two-step login (TOTP). key is encrypted like PAN; step = last time-step used (no replay); rc = hashed one-time recovery codes
     // fails / lockTo are separate from the password counters: a correct password never resets them, only a correct code
@@ -165,8 +184,12 @@ const reqSchema = new Schema(
 reqSchema.index({ cid: 1, st: 1 });
 reqSchema.index({ uid: 1, ty: 1 });
 
+// Phase 8.3 / 8.4: src = gps | bio when the app or a biometric device marked it; gin / gout = the fix at check-in / out
+// (la / lo erased after the company's retention period; site and dist stay)
+const fixSchema = new Schema({ la: Number, lo: Number, acc: Number, site: String, dist: Number, at: Date }, { _id: false });
 const attSchema = new Schema(
-  { cid: Schema.Types.ObjectId, uid: Schema.Types.ObjectId, d: String, s: String, tin: String, tout: String, by: Schema.Types.ObjectId, bn: String, why: String },
+  { cid: Schema.Types.ObjectId, uid: Schema.Types.ObjectId, d: String, s: String, tin: String, tout: String, by: Schema.Types.ObjectId, bn: String, why: String,
+    src: String, gin: fixSchema, gout: fixSchema, dev: String },
   { versionKey: false }
 );
 attSchema.index({ uid: 1, d: 1 }, { unique: true });
@@ -447,6 +470,16 @@ const paySubSchema = new Schema(
 );
 paySubSchema.index({ cid: 1, m: 1, st: 1 });
 export const PaySub = models.PaySub || model("PaySub", paySubSchema);
+
+// Phase 7: a signup waiting for its email code. Nothing else exists until the code is entered; gone after a day.
+const signupSchema = new Schema({
+  email: { type: String, required: true, unique: true },
+  co: Schema.Types.Mixed, hrName: String, pw: String, // company details as entered; the password already hashed
+  otp: String, exp: Number, tries: { type: Number, default: 0 }, sentAt: Number, ip: String,
+  nh: String, // hash of the browser nonce (cookie "su"): only the browser that entered these details can finish
+  at: { type: Date, default: Date.now, expires: 86400 },
+});
+export const Signup = models.Signup || model("Signup", signupSchema);
 export const Payable = models.Payable || model("Payable", payableSchema);
 
 const receiptSchema = new Schema({ id: Schema.Types.ObjectId, name: String, type: String, size: Number }, { _id: false });
@@ -468,6 +501,39 @@ const expLineSchema = new Schema(
 expLineSchema.index({ cid: 1, uid: 1, st: 1, date: 1 });
 expLineSchema.index({ cid: 1, billNo: 1 });
 
+// Phase 7.8: what platform operators did. Kept apart from company audit logs, never deleted with a company.
+const platformAuditSchema = new Schema({ at: { type: Date, default: Date.now }, by: Schema.Types.ObjectId, email: String, act: String, cid: Schema.Types.ObjectId, cname: String, note: String, ip: String }, { versionKey: false });
+platformAuditSchema.index({ at: -1 });
+export const PlatformAudit = models.PlatformAudit || model("PlatformAudit", platformAuditSchema);
+
+// Phase 7.6: usage per company per month, the basis of billing (lib/billing.ts). Highest value seen in the month.
+const usageSchema = new Schema({ cid: { type: Schema.Types.ObjectId, required: true }, m: { type: String, required: true }, seats: Number, staff: Number, bytes: Number, at: Date }, { versionKey: false });
+usageSchema.index({ cid: 1, m: 1 }, { unique: true });
+export const Usage = models.Usage || model("Usage", usageSchema);
+
+// Phase 8.1 / 8.2: a signed-in phone. Refresh tokens rotate on every use; only their hashes are stored. A refresh
+// token used twice (stolen and replayed) revokes the device. fcm = its push token.
+const deviceSchema = new Schema({
+  cid: { type: Schema.Types.ObjectId, required: true }, uid: { type: Schema.Types.ObjectId, required: true },
+  name: String, platform: String, rh: String, prevRh: String, tv: Number, mfa: Boolean,
+  fcm: String, fcmAt: Date, ip: String, last: Date, created: { type: Date, default: Date.now }, revokedAt: Date, revokeWhy: String,
+}, { versionKey: false });
+deviceSchema.index({ uid: 1, revokedAt: 1 });
+deviceSchema.index({ fcm: 1 }, { sparse: true });
+export const Device = models.Device || model("Device", deviceSchema);
+
+// Phase 8.4: biometric devices. A key per device (or per gateway), stored hashed; events are idempotent by device event id.
+const bioKeySchema = new Schema({ cid: { type: Schema.Types.ObjectId, required: true }, name: String, kh: { type: String, unique: true }, pre: String,
+  by: Schema.Types.ObjectId, bn: String, at: { type: Date, default: Date.now }, last: Date, n: { type: Number, default: 0 }, revokedAt: Date }, { versionKey: false });
+export const BioKey = models.BioKey || model("BioKey", bioKeySchema);
+const bioEventSchema = new Schema({ cid: { type: Schema.Types.ObjectId, required: true }, eid: { type: String, required: true }, code: String, uid: Schema.Types.ObjectId,
+  ts: Date, dir: String, key: Schema.Types.ObjectId, st: String, at: { type: Date, default: Date.now, expires: 400 * 86400 } }, { versionKey: false });
+bioEventSchema.index({ cid: 1, eid: 1 }, { unique: true });
+export const BioEvent = models.BioEvent || model("BioEvent", bioEventSchema);
+
+// Phase 7.5: one logo per company, kept apart so reading the company never loads the image
+const logoSchema = new Schema({ cid: { type: Schema.Types.ObjectId, required: true, unique: true }, type: String, data: Buffer, w: Number, h: Number, by: Schema.Types.ObjectId, at: Date }, opts);
+export const CompanyLogo = models.CompanyLogo || model("CompanyLogo", logoSchema, "logos");
 export const Company = models.Company || model("Company", companySchema);
 export const ExpenseCategory = models.ExpenseCategory || model("ExpenseCategory", expCatSchema);
 export const ExpenseLine = models.ExpenseLine || model("ExpenseLine", expLineSchema);

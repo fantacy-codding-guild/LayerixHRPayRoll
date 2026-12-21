@@ -9,6 +9,9 @@ import { isDate, nowTimeIST, todayIST } from "@/lib/dates";
 import { monthZ } from "@/lib/validate";
 import { audit } from "@/lib/audit";
 
+// GPS coordinates never leave the server in attendance views (Phase 8.3 notice: HR sees the office and the distance)
+const NO_COORDS = "-gin.la -gin.lo -gin.acc -gout.la -gout.lo -gout.acc";
+
 async function targetFor(u: { _id: unknown; cid: unknown; role: string }, uid?: string | null) {
   const self = !uid || String(uid) === String(u._id);
   const t = await User.findOne({ _id: self ? u._id : uid, cid: u.cid, role: "emp" });
@@ -26,7 +29,7 @@ export const GET = handler(async (req: Request) => {
   if (self && u.role !== "emp") throw new HttpError(403, "Not allowed");
   const co = await Company.findById(u.cid);
   const [att, leaves] = await Promise.all([
-    Att.find({ uid: t._id, d: { $gte: `${m}-01`, $lte: `${m}-31` } }).sort({ d: 1 }).lean(),
+    Att.find({ uid: t._id, d: { $gte: `${m}-01`, $lte: `${m}-31` } }).select(NO_COORDS).sort({ d: 1 }).lean(), // office + distance only
     Req.find({ uid: t._id, ty: "leave", st: { $in: ["pending", "approved"] }, "d.from": { $lte: `${m}-31` }, "d.to": { $gte: `${m}-01` } }).select("d st").lean(),
   ]);
   return ok({

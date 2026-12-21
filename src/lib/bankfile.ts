@@ -201,9 +201,10 @@ const num = (s?: string) => { const n = Number(String(s ?? "").replace(/[₹,\s]
 const digits = (s?: string) => String(s ?? "").replace(/\D/g, "");
 const isoDate = (s?: string) => {
   const t = String(s ?? "").trim();
-  if (/^\d{4}-\d{2}-\d{2}/.test(t)) return t.slice(0, 10);
+  const real = (d: string) => { const x = new Date(d + "T00:00:00Z"); return !isNaN(x.getTime()) && x.toISOString().slice(0, 10) === d ? d : undefined; }; // no 30 Feb
+  if (/^\d{4}-\d{2}-\d{2}/.test(t)) return real(t.slice(0, 10));
   const m = t.match(/^(\d{1,2})[/.-](\d{1,2})[/.-](\d{2,4})$/); // Indian banks write DD/MM/YYYY
-  if (m) { const y = m[3].length === 2 ? `20${m[3]}` : m[3]; return `${y}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`; }
+  if (m) { const y = m[3].length === 2 ? `20${m[3]}` : m[3]; return real(`${y}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}`); }
   return undefined;
 };
 

@@ -176,7 +176,7 @@ export default function StorageSetup() {
   });
   const decide = (approve: boolean) => run(async () => {
     setMsg({ err: "", ok: "" });
-    try { await api("/api/file-storage/pending", "POST", { approve }); setMsg({ err: "", ok: approve ? "Approved: new documents now go there." : "Proposal rejected. Storage is unchanged." }); reload(); }
+    try { await api("/api/file-storage/pending", "POST", { approve, id: d?.pending?.id }); setMsg({ err: "", ok: approve ? "Approved: new documents now go there." : "Proposal rejected. Storage is unchanged." }); reload(); }
     catch (x) { setMsg({ err: (x as Error).message, ok: "" }); }
   });
 

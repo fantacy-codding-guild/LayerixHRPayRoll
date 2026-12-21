@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { Ann } from "@/lib/models";
+import { Ann, User } from "@/lib/models";
+import { pushTo } from "@/lib/push";
 import { handler, body, ok, HttpError } from "@/lib/api";
 import { requireHrAdmin, requireUser } from "@/lib/auth";
 import { audit } from "@/lib/audit";
@@ -17,6 +18,8 @@ export const POST = handler(async (req: Request) => {
   await db();
   const a = await Ann.create({ cid: u.cid, ...d, by: u._id, bn: u.name });
   await audit(u, "create", "announcement", a._id, d.t);
+  const people = await User.find({ cid: u.cid, active: true, exited: { $ne: true }, deletedAt: { $exists: false } }).select("_id").lean<{ _id: unknown }[]>();
+  void pushTo(people.map((p) => p._id), { title: "New announcement", body: d.t, link: "/me" });
   return ok();
 });
 

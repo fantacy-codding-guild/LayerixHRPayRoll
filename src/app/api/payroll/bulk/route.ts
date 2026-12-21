@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { pushTo } from "@/lib/push";
 import { Company, Payslip, User } from "@/lib/models";
 import { handler, body, ok, HttpError } from "@/lib/api";
 import { bulkZ } from "@/lib/validate";
@@ -47,6 +48,7 @@ export const POST = handler(async (req: Request) => {
   await audit(u, "bulk", "payroll", m, `${m}: ${Object.entries(set).map(([k, v]) => `${k}=${v}`).join(", ")} (${r.modifiedCount} payslips)`);
 
   let emailed = 0;
+  if (fresh.length) void pushTo(fresh.map((f: { uid: unknown }) => f.uid), { title: "Your payslip is ready", body: `Your payslip for ${monthName(m)} has been published.`, link: "/me/payslips" });
   if (fresh.length && (await mailOn(u.cid, "published"))) {
     const users = await User.find({ _id: { $in: fresh.map((f: { uid: unknown }) => f.uid) } }).select("email name").lean();
     emailed = await sendBatch(u.cid, users.map((e: { email: string; name: string }) => ({

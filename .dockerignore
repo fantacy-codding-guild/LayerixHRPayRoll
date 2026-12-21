@@ -1,0 +1,11 @@
+# never send secrets or local state into the image build
+.env
+.env.*
+!.env.example
+.git
+.next
+node_modules
+coverage
+.claude
+*.log
+*.pem

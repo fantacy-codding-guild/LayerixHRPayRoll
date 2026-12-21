@@ -9,6 +9,7 @@
  * Finance's notice carries totals and a link, never the register itself (the register sits behind sign-in).
  */
 import { Company, PaySub, Payslip, User, Branch } from "./models";
+import { pushTo } from "./push";
 import { HttpError } from "./api";
 import type { SessionUser } from "./auth";
 import { can, hasCompanyWide, type Actor } from "./permissions";
@@ -286,6 +287,7 @@ async function tellHr(cid: unknown, sub: A, what: "confirmed" | "returned" | "se
 
 /** The usual "your payslip is ready" email, now that Finance has confirmed. */
 async function tellPublished(cid: unknown, sub: A) {
+  void pushTo(sub.uids ?? [], { title: "Your payslip is ready", body: `Your payslip for ${monthName(sub.m)} has been published.`, link: "/me/payslips" });
   if (!(await mailOn(cid, "published"))) return;
   const users: A[] = await User.find({ _id: { $in: sub.uids } }).select("email name").lean();
   await sendBatch(cid, users.map((e) => ({

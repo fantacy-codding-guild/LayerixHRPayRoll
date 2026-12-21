@@ -1,7 +1,16 @@
 "use client";
+import { useState } from "react";
 import AttendanceView from "@/components/AttendanceView";
+import { GeoCheckin } from "@/components/GeoCheckin";
 import { PageHeader } from "@/components/ui";
 
 export default function Page() {
-  return (<><PageHeader title="Attendance" subtitle="Check in each day, or fill the day if you forgot. Your manager can fill days you left empty." /><AttendanceView mode="self" /></>);
+  const [k, setK] = useState(0); // reload the month after a GPS check-in
+  return (
+    <>
+      <PageHeader title="Attendance" subtitle="Check in each day, or fill the day if you forgot. Your manager can fill days you left empty." />
+      <GeoCheckin onDone={() => setK((x) => x + 1)} />
+      <AttendanceView key={k} mode="self" />
+    </>
+  );
 }

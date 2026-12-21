@@ -20,7 +20,7 @@ function cellText(v: any): string {
 
 export const POST = handler(async (req: Request) => {
   await requireHr();
-  const f = (await req.formData()).get("file");
+  const f = (await req.formData().catch(() => null))?.get("file"); // not an upload: treated as no file (400), not a crash
   if (!(f instanceof File)) throw new HttpError(400, "No file uploaded");
   if (!f.name.toLowerCase().endsWith(".xlsx")) throw new HttpError(400, "Only .xlsx files are supported (for .xls save as .xlsx or CSV)");
   if (f.size > 5 * 1024 * 1024) throw new HttpError(400, "File is larger than 5 MB");

@@ -15,7 +15,7 @@ export const GET = handler(async () => {
 // Sign-in, second step: the ticket from POST /api/auth/login + a 6-digit app code (or a recovery code)
 export const POST = handler(async (req: Request) => {
   const { ticket, code } = await body(req, z.object({ ticket: z.string().min(10).max(2000), code: z.string().trim().min(6).max(20) }));
-  if (limited(`mfa:${ipOf(req)}`, 20, 60_000)) throw new HttpError(429, "Too many attempts from this network. Wait a minute and try again.");
+  if (await limited(`mfa:${ipOf(req)}`, 20, 60_000)) throw new HttpError(429, "Too many attempts from this network. Wait a minute and try again.");
   await db();
   return ok(await mfaSignIn(ticket, code));
 });

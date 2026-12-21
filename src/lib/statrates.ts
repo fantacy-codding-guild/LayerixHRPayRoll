@@ -38,7 +38,9 @@ export const gratuityRates = (m: string) => pick(GRATUITY, m);
 export function serviceYears(doj: string, lwd: string) {
   const a = new Date(`${doj}T00:00:00Z`), b = new Date(`${lwd}T00:00:00Z`);
   let months = (b.getUTCFullYear() - a.getUTCFullYear()) * 12 + (b.getUTCMonth() - a.getUTCMonth());
-  if (b.getUTCDate() < a.getUTCDate()) months -= 1;
+  // the anniversary day, capped at the month's length: someone who joined on 29 Feb completes a year on 28 Feb in other years
+  const lastOfB = new Date(Date.UTC(b.getUTCFullYear(), b.getUTCMonth() + 1, 0)).getUTCDate();
+  if (b.getUTCDate() < Math.min(a.getUTCDate(), lastOfB)) months -= 1;
   const years = Math.floor(months / 12), rest = months % 12;
   return { years, months: rest, counted: years + (rest > 6 ? 1 : 0) };
 }

@@ -8,7 +8,7 @@ import { useApi, useSubmit, type Any } from "./hooks";
 import { fmtDate, inr } from "@/lib/fmt";
 
 const blank = {
-  name: "", email: "", eid: "", desig: "", dept: "", branch: "", loc: "", dob: "", gender: "", doj: "", phone: "",
+  name: "", email: "", eid: "", bioId: "", desig: "", dept: "", branch: "", loc: "", dob: "", gender: "", doj: "", phone: "",
   pan: "", aadhaar4: "", uan: "", pfNo: "", esicNo: "", bank: "", acc: "", ifsc: "",
   basic: "", hra: "", ta: "", sp: "", pf: true, esic: false, payFreq: "", photo: "",
   mgr: "", mscope: "", fin: false, seeSal: false,
@@ -105,6 +105,7 @@ export default function EmployeeForm({ id }: { id?: string }) {
             {t("name", "Full name *", { required: true })}
             {t("email", "Email (login) *", { type: "email", required: true, disabled: meta.active, hint: meta.active ? "Locked: the employee has activated the account" : undefined })}
             {t("eid", "Employee ID *", { required: true })}
+            {t("bioId", "Biometric device number", { hint: "Only if the attendance device uses a different number than the employee ID" })}
             {t("desig", "Designation")}
             {t("loc", "Work location")}
             {t("doj", "Date of joining *", { type: "date", required: true })}

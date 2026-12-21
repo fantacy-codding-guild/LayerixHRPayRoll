@@ -19,12 +19,17 @@ The server **refuses to start** if a required secret is missing or malformed (se
 | `MONGODB_URI` | yes | MongoDB connection string, including the database name. Atlas needs a replica set (all Atlas tiers are), because payment batches use transactions. |
 | `JWT_SECRET` | yes | Signs session cookies. At least 32 random characters. Changing it signs everyone out. |
 | `OTP_SECRET` | yes | Keys the hashes of email codes and two-step recovery codes. At least 16 random characters. |
-| `DATA_KEY` | yes | AES-256 key for PAN, bank account numbers and two-step keys: exactly 64 hex characters. **Never change it on a live database**: stored values can't be read with a new key. Keep a copy somewhere safe. |
+| `DATA_KEY` | yes | Master key, exactly 64 hex characters. Each company's PAN, bank account numbers, two-step keys and storage passwords are sealed with that company's own key, which is kept in the database sealed with `DATA_KEY` (see *Data keys* below). **Don't just swap it**: rotate with `npm run migrate:keys -- --rotate`. Keep a copy somewhere safe: without it nothing encrypted can be read. |
 | `RESEND_API_KEY` | for email | Resend API key. Empty = emails and email codes are only printed in the server console (useful for tests). |
 | `MAIL_FROM` | for email | Sender, e.g. `Layerix Payroll <payroll@yourdomain.com>`. |
 | `APP_URL` | for email | Public URL used in email links, e.g. `https://payroll.yourdomain.com`. |
-| `CRON_SECRET` | for escalation and payout reminders | Bearer token the scheduler sends to `POST /api/cron/escalate` (approval escalation, daily) and `POST /api/cron/payouts` (payout reminders, hourly). |
-| `ALLOW_MORE_COMPANIES` | no | `true` allows signing up a second company. Keep it off until multi-tenant hardening is done. |
+| `CRON_SECRET` | for escalation, payout reminders and deletions | Bearer token the scheduler sends to `POST /api/cron/escalate` (approval escalation, daily), `POST /api/cron/payouts` (payout reminders, hourly), `POST /api/cron/purge` (companies whose deletion wait is over, daily), `POST /api/cron/usage` (seats and storage per company for billing, daily) and `POST /api/cron/cleanup` (erases GPS coordinates past retention, signs out phones unused for 60 days, daily). |
+| `COMPANY_KEYS` | no | `on` gives each company its own data key automatically (new companies at signup, others at their next sign-in). Off by default; see *Data keys*. |
+| `FCM_SERVICE_ACCOUNT` | for push | Firebase service-account JSON (or the same, base64) for push notifications to the mobile app. Without it pushes are only logged. |
+| `PLATFORM_ADMINS` | no | Comma-separated emails of the people who run this install. They get the `/platform` console (needs two-step login): every company's size and status, suspend / resume, and deleting a company whose own deletion request is due. They never see employee records, and everything they do is logged. |
+| `SIGNUP_OPEN` | no | `true` lets anyone sign up a company. Without it only the very first company can (the install's owner). Signup always needs an emailed code; disposable email domains are refused. `ALLOW_MORE_COMPANIES=true` still works as the old name. |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | for open signup in production | Cloudflare Turnstile CAPTCHA on the signup page. In production, open signup stays closed until the secret is set. |
+| `TRUST_PROXY_HOPS` | no | How many proxies in front of the app add to `X-Forwarded-For` (default 1). Rate limits by IP use the address that many entries from the right, so a client can't fake it. `X-Real-IP` wins when present. |
 | `COOKIE_INSECURE` | no | `1` allows the session cookie over plain HTTP with `next start` (local testing only). |
 | `ALLOW_PRIVATE_STORAGE` | no | `true` lets a company's document storage (NAS / S3) use office-network addresses. Only for a self-hosted install inside that office. Cloud metadata addresses stay blocked. |
 
@@ -49,6 +54,44 @@ Each company chooses where receipts and documents are kept, under HR → Documen
 Layerix storage (default, metered for billing), its own Microsoft 365 SharePoint site, its own NAS over WebDAV (Synology, QNAP, Nextcloud), or an S3-compatible bucket.
 Secrets are encrypted with `DATA_KEY`. Switching store needs a two-step-login session; files saved earlier stay where they are and keep opening.
 `e2e:storage` runs a fake NAS on 127.0.0.1, so start its server with `ALLOW_PRIVATE_STORAGE=true`.
+
+## Data keys
+
+Every company can have its own random data key (`companies.dek`), sealed with `DATA_KEY`. Keys are made by `npm run migrate:keys -- --apply`, or automatically (at signup and at a company's next sign-in) once `COMPANY_KEYS=on` is set. Without either, nothing changes: values stay sealed with `DATA_KEY` directly, which keeps working. Once a company has a key, older code that predates company keys can't read its newly written values, so deploy this version everywhere first.
+
+```bash
+npm run migrate:keys                 # dry run: counts companies without a key and values still on DATA_KEY
+npm run migrate:keys -- --apply      # gives every company a key and re-seals the older values with it
+NEW_DATA_KEY=<64 hex> npm run migrate:keys -- --rotate   # re-wraps the company keys only, then set DATA_KEY to the new value and restart
+```
+
+Deleting a company's `dek` makes its encrypted values unreadable everywhere, backups included.
+
+## Mobile app API (Phase 8)
+
+- `POST /api/auth/token` `{ email, password, device: { name, platform } }` returns `{ access, refresh, expiresIn, deviceId }`, or `{ mfa: true, ticket }`; then send `{ ticket, code, device }`. Send `Authorization: Bearer <access>` on every call.
+- `POST /api/auth/token/refresh` `{ refresh }` returns a new pair. Refresh tokens are single use: a reused one signs the phone out. Access tokens last 15 minutes.
+- `POST /api/auth/token/revoke` signs this phone out. `GET /api/me/devices` and `DELETE /api/me/devices/:id` list and sign out phones (also under Security in the web app). Revoked phones stop within 5 seconds on every server.
+- `POST /api/me/device` `{ fcm }` registers the phone's push token (null turns push off).
+- `GET/POST /api/me/geo` shows the location notice and records or withdraws consent (withdrawing deletes stored locations). `POST /api/attendance/checkin` `{ dir: "in"|"out", lat, lng, acc, ts, mock }`: the phone's mock-location flag, poor accuracy, a wrong clock or an impossible jump are refused. Employees can also check in from a phone browser on the Attendance page.
+
+## Attendance devices and GPS
+
+HR → Devices and GPS: turn on GPS check-in and add offices (latitude, longitude, radius); coordinates are kept for the chosen number of days (default 90) and stored rounded to about 11 m. HR sees the office and distance, never coordinates.
+Biometric devices: create a key per device or gateway (shown once), then the device sends `POST /api/biometric/events` with `x-api-key` and `{ "events": [{ "id", "code", "ts", "dir"? }] }` (up to 500). The same event id is ignored if sent again; events older than 7 days or in the future are refused. `code` is the person's *Biometric device number*, else their employee ID. Days filled by a manager or HR and locked months are never changed.
+
+## Deploying (Docker / Kubernetes)
+
+```bash
+docker build -t layerix-hr --build-arg APP_VERSION=$(git describe --tags --always) .
+docker run -p 3000:3000 --env-file prod.env layerix-hr
+```
+
+The image runs the standalone server as a non-root user; secrets come from the environment (never baked in). `GET /api/health` is the readiness check (database ping) and `/api/health?live=1` the liveness check. `deploy/k8s/layerix.yaml` has a 2-replica Deployment, Service, disruption budget and the scheduler CronJobs. More than one replica needs nothing extra (no Redis): rate limits, session and device revocation and company keys are shared through MongoDB, and per-server caches last at most 5 to 60 seconds.
+
+## Leaving: export and deletion
+
+Under HR → Company details → *Your data*, a company-wide administrator can download everything as one gzipped JSON file (readable PAN and bank numbers; needs the full-backup permission and two-step login), and can ask for the company to be deleted. Deletion waits 30 days, can be cancelled until then, and every administrator is emailed. After the wait `/api/cron/purge` removes every record, the company's files in Layerix storage and its data key. Files kept in the company's own SharePoint, NAS or bucket are left there.
 
 ## Data safety
 

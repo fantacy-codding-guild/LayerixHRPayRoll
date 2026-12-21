@@ -1,8 +1,15 @@
 import mongoose from "mongoose";
+import { freshKeys } from "./keys";
 
 const g = globalThis as unknown as { _mongo?: Promise<typeof mongoose> };
 
-export function db() {
+export async function db() {
+  const m = await connect();
+  await freshKeys(); // company data keys (lib/keys.ts); reloaded at most once a minute
+  return m;
+}
+
+function connect() {
   if (!process.env.MONGODB_URI) throw new Error("MONGODB_URI missing");
   if (!g._mongo) {
     g._mongo = mongoose.connect(process.env.MONGODB_URI, { maxPoolSize: 5 }).then(async (m) => {

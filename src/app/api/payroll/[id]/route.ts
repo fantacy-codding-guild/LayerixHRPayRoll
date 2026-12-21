@@ -1,4 +1,5 @@
 import { db } from "@/lib/db";
+import { pushTo } from "@/lib/push";
 import { Company, Payslip, User } from "@/lib/models";
 import { handler, body, ok, HttpError } from "@/lib/api";
 import { slipPatchZ } from "@/lib/validate";
@@ -61,6 +62,7 @@ export const PUT = handler(async (req: Request, { params }: { params: Promise<{ 
   if (s.paid && s.finRef) await settleSubs(u.cid, [s._id]);
   await audit(u, d.pub !== undefined && d.pub !== wasPub ? (d.pub ? "publish" : "unpublish") : "edit", "payslip", s._id, `${s.m}: ${Object.keys(d).join(", ")}${sync ? " + sync" : ""}`);
 
+  if (!wasPub && s.pub) void pushTo([s.uid], { title: "Your payslip is ready", body: `Your payslip for ${monthName(s.m)} has been published.`, link: "/me/payslips" });
   if (!wasPub && s.pub && (await mailOn(u.cid, "published"))) {
     const e = await User.findById(s.uid).select("email name");
     if (e) void sendMail(e.email, `Your payslip for ${monthName(s.m)} is ready`, layout("Your payslip is ready", `Hello ${e.name}, your payslip for ${monthName(s.m)} has been published.`, undefined, { label: "View payslip", path: "/me/payslips" }), { cid: u.cid });

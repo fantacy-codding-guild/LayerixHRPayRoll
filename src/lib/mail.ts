@@ -1,7 +1,7 @@
 import { Resend } from "resend";
 import { Company } from "./models";
 
-const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
+export const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
 export const APP_URL = () => (process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "");
 
 export type Attach = { filename: string; content: Buffer };
@@ -19,14 +19,17 @@ export function layout(title: string, intro: string, rows?: [string, string][], 
   return `<div style="font-family:Arial,sans-serif;max-width:520px;color:#0f172a"><h2 style="margin:0 0 12px">${esc(title)}</h2><p style="line-height:1.5">${intro}</p>${table}${btn}<p style="color:#94a3b8;font-size:12px">Sent by the payroll portal. Please do not reply to this email.</p></div>`;
 }
 
-async function fromFor(cid?: unknown) {
+// Sender name and the company's brand colour (Phase 7.5) for the button in `layout`
+async function senderFor(cid?: unknown) {
   const base = process.env.MAIL_FROM || "Payroll <onboarding@resend.dev>";
-  if (!cid) return base;
-  const co = await Company.findById(cid).select("mail name");
+  if (!cid) return { from: base, color: "" };
+  const co = await Company.findById(cid).select("mail name brandColor");
   const addr = (base.match(/<([^>]+)>/) || [, base])[1];
   const name = co?.mail?.fromName || co?.name;
-  return name ? `${name} <${addr}>` : base;
+  const color = /^#[0-9a-f]{6}$/i.test(co?.brandColor ?? "") ? co.brandColor : "";
+  return { from: name ? `${name} <${addr}>` : base, color };
 }
+const branded = (html: string, color: string) => (color ? html.replaceAll("background:#005F6A", `background:${color}`) : html);
 
 /** Send one email. Without RESEND_API_KEY it only logs (handy in development). Never throws unless `strict`. */
 export async function sendMail(to: string | string[], subject: string, html: string, o: { cid?: unknown; attachments?: Attach[]; cc?: string; strict?: boolean } = {}) {
@@ -37,8 +40,9 @@ export async function sendMail(to: string | string[], subject: string, html: str
     return true;
   }
   try {
+    const { from, color } = await senderFor(o.cid);
     const { error } = await new Resend(process.env.RESEND_API_KEY).emails.send({
-      from: await fromFor(o.cid), to: list, subject, html,
+      from, to: list, subject, html: branded(html, color),
       ...(o.cc ? { cc: o.cc.split(",").map((x) => x.trim()).filter(Boolean) } : {}),
       ...(o.attachments?.length ? { attachments: o.attachments.map((a) => ({ filename: a.filename, content: a.content })) } : {}),
     });
@@ -56,11 +60,11 @@ export async function sendBatch(cid: unknown, emails: { to: string; subject: str
   if (!emails.length) return 0;
   if (!process.env.RESEND_API_KEY) { console.log(`[mail:dev] batch of ${emails.length}`); return emails.length; }
   const resend = new Resend(process.env.RESEND_API_KEY);
-  const from = await fromFor(cid);
+  const { from, color } = await senderFor(cid);
   let sent = 0;
   for (let i = 0; i < emails.length; i += 100) {
     try {
-      const { error } = await resend.batch.send(emails.slice(i, i + 100).map((m) => ({ from, ...m })));
+      const { error } = await resend.batch.send(emails.slice(i, i + 100).map((m) => ({ from, ...m, html: branded(m.html, color) })));
       if (!error) sent += Math.min(100, emails.length - i);
       else console.error("batch mail failed:", error.message);
     } catch (e) { console.error("batch mail failed:", e); }

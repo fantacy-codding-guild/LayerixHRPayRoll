@@ -1,0 +1,77 @@
+# Phase 8.6: Kubernetes. Secrets go in the "layerix-env" Secret (kubectl create secret generic layerix-env --from-env-file=prod.env).
+# Several replicas are fine: rate limits, session revocation and company keys are shared through MongoDB.
+# Run the schedulers below with the same CRON_SECRET.
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: layerix-hr, labels: { app: layerix-hr } }
+spec:
+  replicas: 2
+  selector: { matchLabels: { app: layerix-hr } }
+  strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
+  template:
+    metadata: { labels: { app: layerix-hr } }
+    spec:
+      securityContext: { runAsNonRoot: true }
+      containers:
+        - name: web
+          image: ghcr.io/YOUR-ORG/layerix-hr:latest   # replace with your registry and a version tag
+          ports: [{ containerPort: 3000 }]
+          envFrom: [{ secretRef: { name: layerix-env } }]
+          env:
+            # the ingress / load balancer adds one X-Forwarded-For hop; raise if there are more proxies
+            - { name: TRUST_PROXY_HOPS, value: "1" }
+          resources:
+            requests: { cpu: 250m, memory: 384Mi }
+            limits: { memory: 1Gi }
+          readinessProbe: { httpGet: { path: /api/health, port: 3000 }, periodSeconds: 10, timeoutSeconds: 3 }
+          livenessProbe: { httpGet: { path: "/api/health?live=1", port: 3000 }, initialDelaySeconds: 20, periodSeconds: 20 }
+          securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: false, capabilities: { drop: [ALL] } }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: layerix-hr }
+spec:
+  selector: { app: layerix-hr }
+  ports: [{ port: 80, targetPort: 3000 }]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: layerix-hr }
+spec:
+  minAvailable: 1
+  selector: { matchLabels: { app: layerix-hr } }
+---
+# Schedulers: each calls one /api/cron route with the bearer token from the Secret.
+apiVersion: batch/v1
+kind: CronJob
+metadata: { name: layerix-cron-hourly }
+spec:
+  schedule: "5 * * * *"
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: cron
+              image: curlimages/curl:8.11.1
+              envFrom: [{ secretRef: { name: layerix-env } }]
+              command: ["sh", "-c", 'curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" http://layerix-hr/api/cron/payouts']
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: { name: layerix-cron-daily }
+spec:
+  schedule: "30 20 * * *"   # 02:00 IST
+  concurrencyPolicy: Forbid
+  jobTemplate:
+    spec:
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: cron
+              image: curlimages/curl:8.11.1
+              envFrom: [{ secretRef: { name: layerix-env } }]
+              command: ["sh", "-c", 'for r in escalate usage cleanup purge; do curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" http://layerix-hr/api/cron/$r || exit 1; done']

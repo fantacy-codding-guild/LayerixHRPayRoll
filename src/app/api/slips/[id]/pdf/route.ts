@@ -3,8 +3,7 @@ import { Company, Payslip, User } from "@/lib/models";
 import { handler, HttpError } from "@/lib/api";
 import { requireUser } from "@/lib/auth";
 import { slipPdf } from "@/lib/pdf";
-import { readFile } from "fs/promises";
-import path from "path";
+import { logoBytes } from "@/lib/brand";
 
 // Indian financial year starts in April
 const fyStart = (m: string) => {
@@ -27,8 +26,7 @@ export const GET = handler(async (_: Request, { params }: { params: Promise<{ id
   const fy = await Payslip.find({ uid: s.uid, m: { $gte: fyStart(s.m), $lte: s.m } }).lean();
   const ytd: Record<string, number> = {};
   for (const k of YTD_KEYS) ytd[k] = fy.reduce((a, r) => a + (Number(r[k]) || 0), 0);
-  // a 600px copy keeps each PDF small and fast; falls back to the full-size logo
-  const logo = await readFile(path.join(process.cwd(), "public", "layerix-logo-pdf.png")).catch(() => readFile(path.join(process.cwd(), "public", "layerix-logo.png")).catch(() => null));
+  const logo = await logoBytes(s.cid); // the company's own logo (Phase 7.5)
   const bytes = await slipPdf(s, e.toJSON(), c.toJSON(), ytd, logo);
   const safe = String(e.eid || "emp").replace(/[^A-Za-z0-9_-]/g, "");
   return new Response(Buffer.from(bytes), {

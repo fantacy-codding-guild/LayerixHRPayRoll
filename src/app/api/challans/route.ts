@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { Challan } from "@/lib/models";
 import { handler, body, ok } from "@/lib/api";
 import { requireHr } from "@/lib/auth";
-import { monthZ } from "@/lib/validate";
+import { monthZ, realDayZ } from "@/lib/validate";
 import { audit } from "@/lib/audit";
 import { fyStartMonth } from "@/lib/dates";
 
@@ -18,7 +18,7 @@ export const GET = handler(async (req: Request) => {
 
 export const POST = handler(async (req: Request) => {
   const u = await requireHr();
-  const d = await body(req, z.object({ m: monthZ, amt: z.number().int().min(1).max(1000000000), bsr: z.string().regex(/^\d{7}$/, "BSR code is 7 digits"), no: z.string().regex(/^\d{1,5}$/, "Challan serial number is up to 5 digits"), date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/) }));
+  const d = await body(req, z.object({ m: monthZ, amt: z.number().int().min(1).max(1000000000), bsr: z.string().regex(/^\d{7}$/, "BSR code is 7 digits"), no: z.string().regex(/^\d{1,5}$/, "Challan serial number is up to 5 digits"), date: realDayZ() }));
   await db();
   const c = await Challan.create({ cid: u.cid, ...d, by: u._id, bn: u.name });
   await audit(u, "challan", "tds", c._id, `TDS challan for ${d.m}: Rs ${d.amt}, BSR ${d.bsr}, no ${d.no}, ${d.date}`);

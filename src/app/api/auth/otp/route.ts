@@ -12,7 +12,8 @@ import { ipOf, limited } from "@/lib/ratelimit";
 // Always answers ok so it can't be used to discover which emails exist.
 export const POST = handler(async (req: Request) => {
   const { email } = await body(req, z.object({ email: emailZ }));
-  if (limited(`otp:${ipOf(req)}`, 15, 600_000)) throw new HttpError(429, "Too many code requests. Try again in a few minutes.");
+  if (await limited(`otp:${ipOf(req)}`, 15, 600_000)) throw new HttpError(429, "Too many code requests. Try again in a few minutes.");
+  if (await limited(`otp-mail:${email}`, 6, 3600_000)) return ok(); // quietly: no flood of emails to one inbox, and no hint whether it exists
   await db();
   const u = await User.findOne({ email });
   if (u && !u.exited && (!u.otpAt || Date.now() - u.otpAt > 60000)) {

@@ -8,7 +8,17 @@ import { api } from "@/lib/client";
 
 export type NavEntry = { section: string } | { href: string; label: string; icon: IconName; badge?: boolean };
 
-export default function Shell({ name, roleLabel, nav, securityHref, children }: { name: string; roleLabel: string; nav: NavEntry[]; securityHref: string; children: ReactNode }) {
+export type Brand = { logo: string | null; name: string; bundled: boolean };
+
+// the company's own logo (Phase 7.5); the bundled one only for the install's own company; else the company name
+function BrandMark({ brand, className }: { brand?: Brand; className: string }) {
+  if (!brand || brand.bundled) return <Logo className={className} />;
+  // eslint-disable-next-line @next/next/no-img-element
+  if (brand.logo) return <img src={brand.logo} alt={brand.name} className={`w-auto max-w-[200px] object-contain ${className}`} />;
+  return <span className="block truncate text-lg font-semibold tracking-tight text-brand-800">{brand.name}</span>;
+}
+
+export default function Shell({ name, roleLabel, nav, securityHref, brand, children }: { name: string; roleLabel: string; nav: NavEntry[]; securityHref: string; brand?: Brand; children: ReactNode }) {
   const path = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -29,7 +39,7 @@ export default function Shell({ name, roleLabel, nav, securityHref, children }: 
 
   const sidebar = (
     <div className="flex h-full flex-col bg-white">
-      <div className="border-b border-slate-100 px-5 py-5"><Logo className="h-11" /></div>
+      <div className="border-b border-slate-100 px-5 py-5"><BrandMark brand={brand} className="h-11" /></div>
       <nav className="flex-1 overflow-y-auto px-3 py-3">
         {nav.map((n, i) =>
           "section" in n ? (
@@ -63,7 +73,7 @@ export default function Shell({ name, roleLabel, nav, securityHref, children }: 
     <div className="min-h-screen">
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-slate-200 lg:block">{sidebar}</aside>
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 lg:hidden">
-        <Logo className="h-8" />
+        <BrandMark brand={brand} className="h-8" />
         <button onClick={() => setOpen(true)} aria-label="Open menu" className="rounded-lg p-2 text-slate-600 hover:bg-slate-100"><Icon name="menu" /></button>
       </header>
       {open && (

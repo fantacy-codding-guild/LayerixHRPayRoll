@@ -23,6 +23,8 @@ async function target(u: SessionUser, uid: string, perm: "payroll.run" | "payrol
   const actor = await loadActor(u);
   const e: A = await User.findOne({ _id: uid, cid: u.cid, del: { $ne: true } }).lean();
   assertCan(actor, "employee.view", e);
+  // nobody prepares or approves their own settlement, whatever their rights
+  if (String(e._id) === String(u._id)) throw new HttpError(403, "Someone else must handle your own full and final settlement");
   if (!can(actor, perm, targetOf(e)) || !can(actor, "salary.view", targetOf(e))) throw new HttpError(403, "Not allowed");
   if (!e.lwd) throw new HttpError(400, "Set the last working day first (mark the employee as leaving on their page)");
   return e;

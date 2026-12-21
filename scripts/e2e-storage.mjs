@@ -44,7 +44,7 @@ const PW = "Test-pass-2026";
 const pw = await hashPw(PW);
 const cid = new ObjectId();
 const mk = (name, o = {}) => ({ _id: new ObjectId(), cid, email: `${name.toLowerCase().replace(/\W/g, "")}@e2e.test`, name, role: "emp", active: true, exited: false, tv: 0, pw, fails: 0, ...o });
-const P = { hr: mk("HR Admin", { role: "hr" }), hr2: mk("Second Admin", { role: "hr" }), emp: mk("Staff One", { eid: "E1" }) };
+const P = { hr: mk("HR Admin", { role: "hr" }), hr2: mk("Second Admin", { role: "hr" }), emp: mk("Staff One", { eid: "E1" }), fin: mk("Finance Lead", { role: "fin" }) };
 await C("companies").insertOne({ _id: cid, name: "E2E Storage Co", weeklyOff: [0], mail: { invite: false, published: false, approvals: false }, travel: { bikeRate: 5, daFood: 300, daNoFood: 600 } });
 await C("users").insertMany(Object.values(P));
 
@@ -138,6 +138,29 @@ try {
   r = await call("emp", "GET", `/api/expenses/receipts/${r3}`);
   check("the bucket's receipt still opens after switching away", r.status === 200 && r.buf?.[12] === 5, `${r.status}`);
   check("every switch is in the audit log", (await C("audits").countDocuments({ cid, a: "storage" })) === 3);
+
+  console.log("\n[5] Finance proposes, HR approves exactly what it saw");
+  await login("fin");
+  const fkey = (await call("fin", "POST", "/api/auth/mfa/setup", { password: PW })).j.key;
+  await call("fin", "POST", "/api/auth/mfa/enable", { code: codeAt(fkey, stepAt()) });
+  const at = (folder) => ({ ...NAS_CFG, settings: { ...NAS_CFG.settings, url: `${NAS}/${folder}` } });
+  r = await call("fin", "PUT", "/api/file-storage", at("FinanceA"));
+  check("Finance's storage change becomes a proposal, not the store", r.status === 200 && r.j.pending === true && (await C("storageconfigs").findOne({ cid, active: true }))?.provider === "layerix", `${r.status} ${r.j.error ?? ""}`);
+  const idA = (await call("hr", "GET", "/api/file-storage")).j.pending?.id;
+  r = await call("fin", "PUT", "/api/file-storage", at("FinanceB"));
+  const idB = (await call("hr", "GET", "/api/file-storage")).j.pending?.id;
+  check("a second proposal replaces the first (new id)", r.status === 200 && idA && idB && idA !== idB, `${idA} ${idB}`);
+  r = await call("hr", "POST", "/api/file-storage/pending", { approve: true, id: idA });
+  check("approving the proposal HR looked at earlier is refused once it was replaced", r.status === 409 && (await C("storageconfigs").findOne({ cid, active: true }))?.provider === "layerix", `${r.status} ${r.j.error ?? ""}`);
+  r = await call("hr", "POST", "/api/file-storage/pending", { approve: true });
+  check("approving without naming the proposal is refused", r.status === 400, `${r.status}`);
+  r = await call("fin", "POST", "/api/file-storage/pending", { approve: true, id: idB });
+  check("Finance can't approve its own proposal", r.status === 403, `${r.status}`);
+  r = await call("hr", "POST", "/api/file-storage/pending", { approve: true, id: idB });
+  const act = await C("storageconfigs").findOne({ cid, active: true });
+  check("HR approves the current proposal: it becomes the store", r.status === 200 && act?.provider === "webdav" && act.settings.url.endsWith("/FinanceB"), `${r.status} ${r.j.error ?? ""} ${act?.settings?.url}`);
+  r = await call("hr", "POST", "/api/file-storage/pending", { approve: true, id: idB });
+  check("approving it twice is refused", r.status === 409, `${r.status}`);
 } finally {
   console.log(`\n${pass} passed, ${fail} failed`);
   nas.close();

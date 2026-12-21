@@ -32,7 +32,7 @@ export const GET = handler(async (req: Request) => {
     User.find({ cid: u.cid }).select(SAFE + " -photo"),
     Payslip.find({ cid: u.cid }).lean(),
     Req.find({ cid: u.cid }).lean(),
-    Att.find({ cid: u.cid, d: { $gte: since } }).lean(),
+    Att.find({ cid: u.cid, d: { $gte: since } }).select("-gin.la -gin.lo -gin.acc -gout.la -gout.lo -gout.acc").lean(),
     Audit.find({ cid: u.cid }).sort({ at: -1 }).limit(5000).lean(),
     Company.findById(u.cid),
   ]);

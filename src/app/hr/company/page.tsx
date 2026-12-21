@@ -3,6 +3,8 @@ import { FormEvent, useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { Btn, Card, Msg, PageHeader } from "@/components/ui";
 import { CompanyFields, emptyCo } from "@/components/CompanyFields";
+import { BrandingCard } from "@/components/BrandingCard";
+import { DataCard } from "@/components/DataCard";
 
 export default function CompanyPage() {
   const [co, setCo] = useState(emptyCo);
@@ -33,6 +35,8 @@ export default function CompanyPage() {
         <Card><CompanyFields v={co} set={setCo} /></Card>
         <div className="mt-6"><Btn>Save company details</Btn></div>
       </form>
+      <div className="mt-8"><BrandingCard /></div>
+      <div className="mt-8"><DataCard companyName={String(co.name ?? "")} /></div>
     </>
   );
 }

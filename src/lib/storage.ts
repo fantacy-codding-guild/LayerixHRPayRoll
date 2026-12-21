@@ -171,8 +171,12 @@ export async function saveStorage(u: SessionUser, inp: StorageInput) {
 
 async function activate(u: SessionUser, c: { provider: Provider; settings: A; secret?: string; by: unknown; bn: string }, pendingId?: unknown) {
   const before: A = await StorageConfig.findOne({ cid: u.cid, active: true }).select("provider").lean();
-  await StorageConfig.updateMany({ cid: u.cid, active: true }, { $set: { active: false } });
-  if (pendingId) await StorageConfig.updateOne({ _id: pendingId }, { $set: { active: true, pending: false, okBy: u._id, okBn: u.name, okAt: new Date(), checkedAt: new Date() } });
+  if (pendingId) { // claim exactly the proposal that was approved; a replaced or already-decided one is refused
+    const r = await StorageConfig.updateOne({ _id: pendingId, cid: u.cid, pending: true }, { $set: { pending: false, okBy: u._id, okBn: u.name, okAt: new Date(), checkedAt: new Date() } });
+    if (!r.modifiedCount) throw new HttpError(409, "This proposal was changed or decided meanwhile. Reload and look at it again.");
+  }
+  await StorageConfig.updateMany({ cid: u.cid, active: true, ...(pendingId ? { _id: { $ne: pendingId } } : {}) }, { $set: { active: false } });
+  if (pendingId) await StorageConfig.updateOne({ _id: pendingId }, { $set: { active: true } });
   else await StorageConfig.create({ cid: u.cid, ...c, active: true, ok: true, checkedAt: new Date() });
   await StorageConfig.deleteMany({ cid: u.cid, pending: true });
   drivers.clear();
@@ -180,14 +184,16 @@ async function activate(u: SessionUser, c: { provider: Provider; settings: A; se
 }
 
 /** HR admin approves (after a fresh connection test) or rejects a switch proposed by someone else. */
-export async function decidePending(u: SessionUser, approve: boolean) {
+/** `id`: the proposal the approver looked at. A proposal replaced since then has a new id and is refused. */
+export async function decidePending(u: SessionUser, approve: boolean, id: string) {
   if (!(await mayDecide(u))) throw new HttpError(403, "Only an HR admin who can see every document can approve a storage change");
   if (!u.mfaOk) throw new HttpError(403, "Approving a storage change needs a sign-in with two-step login");
-  const p: A = await StorageConfig.findOne({ cid: u.cid, pending: true });
-  if (!p) throw new HttpError(404, "Nothing is waiting for approval");
+  const p: A = await StorageConfig.findOne({ _id: mongoose.Types.ObjectId.isValid(id) ? id : null, cid: u.cid, pending: true });
+  if (!p) throw new HttpError(409, "This proposal is no longer waiting (it was replaced or decided). Reload and look at it again.");
   if (String(p.by) === String(u._id)) throw new HttpError(403, "Someone else must approve your own proposal");
   if (!approve) {
-    await StorageConfig.deleteOne({ _id: p._id });
+    const r = await StorageConfig.deleteOne({ _id: p._id, pending: true });
+    if (!r.deletedCount) throw new HttpError(409, "This proposal was decided meanwhile. Reload.");
     await audit(u, "storage-reject", "settings", u.cid, `Rejected document storage proposed by ${p.bn}: ${where(p.provider, p.settings)}`);
     return { ok: true };
   }
@@ -235,6 +241,6 @@ export async function storageOverview(cid: unknown) {
     hasSecret: !!cfg?.secret, since: cfg?.at ?? null, by: cfg?.bn ?? null, checkedAt: cfg?.checkedAt ?? null,
     usage: Object.fromEntries(usage.map((x) => [x._id, { files: x.files, bytes: x.bytes }])),
     allowPrivate: allowPrivateStorage(),
-    pending: pend ? { provider: pend.provider, where: where(pend.provider, pend.settings ?? {}), by: String(pend.by), bn: pend.bn, at: pend.at } : null,
+    pending: pend ? { id: String(pend._id), provider: pend.provider, where: where(pend.provider, pend.settings ?? {}), by: String(pend.by), bn: pend.bn, at: pend.at } : null,
   };
 }

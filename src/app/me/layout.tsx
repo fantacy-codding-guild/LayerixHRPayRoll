@@ -6,6 +6,7 @@ import { loadActor } from "@/lib/org";
 import { can, widest } from "@/lib/permissions";
 import { todayIST } from "@/lib/dates";
 import Shell, { type NavEntry } from "@/components/Shell";
+import { brandFor } from "@/lib/brand";
 
 export default async function EmpLayout({ children }: { children: React.ReactNode }) {
   const u = await getUser();
@@ -38,5 +39,5 @@ export default async function EmpLayout({ children }: { children: React.ReactNod
     { href: "/me/directory", label: "Directory", icon: "users" },
     { href: "/me/profile", label: "My profile", icon: "user" },
   ];
-  return <Shell name={u.name} roleLabel="Employee" nav={nav} securityHref="/me/security">{children}</Shell>;
+  return <Shell brand={await brandFor(u.cid)} name={u.name} roleLabel="Employee" nav={nav} securityHref="/me/security">{children}</Shell>;
 }

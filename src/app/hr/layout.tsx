@@ -1,6 +1,7 @@
 import { redirect } from "next/navigation";
 import { getUser } from "@/lib/auth";
 import Shell, { type NavEntry } from "@/components/Shell";
+import { brandFor } from "@/lib/brand";
 
 export default async function HrLayout({ children }: { children: React.ReactNode }) {
   const u = await getUser();
@@ -27,6 +28,7 @@ export default async function HrLayout({ children }: { children: React.ReactNode
         { href: "/hr/approval-rules", label: "Approval rules and hand-offs", icon: "sliders" },
         { section: "Time" },
         { href: "/hr/attendance", label: "Attendance", icon: "clock" },
+        { href: "/hr/attendance-sources", label: "Devices and GPS", icon: "clock" },
         { href: "/hr/leave", label: "Leave and holidays", icon: "calendar" },
         { section: "Company" },
         { href: "/hr/announcements", label: "Announcements", icon: "megaphone" },
@@ -50,5 +52,5 @@ export default async function HrLayout({ children }: { children: React.ReactNode
         { href: "/hr/documents", label: "Employee documents", icon: "file" },
         { href: "/hr/file-storage", label: "Document storage", icon: "file" },
       ];
-  return <Shell name={u.name} roleLabel={hr ? "HR Administrator" : "Management"} nav={nav} securityHref="/hr/security">{children}</Shell>;
+  return <Shell brand={await brandFor(u.cid)} name={u.name} roleLabel={hr ? "HR Administrator" : "Management"} nav={nav} securityHref="/hr/security">{children}</Shell>;
 }

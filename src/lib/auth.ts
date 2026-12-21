@@ -1,14 +1,16 @@
 import { SignJWT, jwtVerify } from "jose";
 import { cookies, headers } from "next/headers";
 import { db } from "./db";
-import { User } from "./models";
+import { ensureKey } from "./keys";
+import { Company, User } from "./models";
+import { deviceLive } from "./devices";
 import { HttpError } from "./api";
 
 const key = () => new TextEncoder().encode(process.env.JWT_SECRET);
 const COOKIE = "sid";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type SessionUser = { _id: any; cid: any; role: "hr" | "md" | "emp" | "fin"; name: string; email: string; dept?: string; branch?: string; mscope?: string; bscope?: string[]; fin?: boolean; seeSal?: boolean; mgr?: any; tv?: number; branchId?: any; deptId?: any; teamId?: any; mfaOk?: boolean };
+export type SessionUser = { _id: any; cid: any; role: "hr" | "md" | "emp" | "fin"; name: string; email: string; dept?: string; branch?: string; mscope?: string; bscope?: string[]; fin?: boolean; seeSal?: boolean; mgr?: any; tv?: number; branchId?: any; deptId?: any; teamId?: any; mfaOk?: boolean; did?: string };
 
 // The session check used to hit the database on every request. A 20-second cache removes most of that load
 // (the free MongoDB tier is capped at about 100 operations/second). Password change or exit takes effect within 20 s.
@@ -48,10 +50,15 @@ export async function getUser(): Promise<SessionUser | null> {
     await db();
     const u = await User.findById(payload.sub).select("cid role name email active exited tv dept branch mscope bscope fin seeSal mgr branchId deptId teamId").lean();
     if (payload.p) return null; // a two-step ticket is never a session
-    const ok = u && u.active && !u.exited && (u.tv ?? 0) === ((payload.tv as number) ?? 0);
-    const out = ok ? ({ ...u, mfaOk: payload.mfa === true } as SessionUser) : null;
+    // a company suspended by the platform (Phase 7.8) has no working sessions
+    const susp = u ? await Company.exists({ _id: u.cid, "suspended.at": { $exists: true } }) : null;
+    const ok = u && !susp && u.active && !u.exited && (u.tv ?? 0) === ((payload.tv as number) ?? 0);
+    // a phone's access token (Phase 8.1) dies with its device: revocation reaches every server within the 5 s cache
+    const live = !payload.did || (await deviceLive(String(payload.did)));
+    const out = ok && live ? ({ ...u, mfaOk: payload.mfa === true, did: payload.did ? String(payload.did) : undefined } as SessionUser) : null;
+    if (out) await ensureKey(out.cid); // the company's data key (Phase 7.4), loaded before any route writes a secret
     if (cache.size > 5000) cache.clear();
-    cache.set(t, { u: out, exp: Date.now() + 20_000 });
+    cache.set(t, { u: out, exp: Date.now() + (payload.did ? 5_000 : 20_000) });
     return out;
   } catch {
     return null;

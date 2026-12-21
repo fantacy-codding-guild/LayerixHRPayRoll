@@ -1,6 +1,7 @@
-import { User } from "./models";
+import { Company, User } from "./models";
 import { HttpError } from "./api";
 import { hmac } from "./crypto";
+import { ensureKey } from "./keys";
 import { dropSession, readMfaTicket, setSession, type SessionUser } from "./auth";
 import { verifyPw } from "./password";
 import { limited } from "./ratelimit";
@@ -56,7 +57,7 @@ export async function mfaEnable(u: SessionUser, code: string) {
 async function spendCode(x: A, code: string) {
   if (x.mfa?.lockTo && x.mfa.lockTo > Date.now()) throw new HttpError(429, "Too many wrong codes. Wait 15 minutes and try again.");
   // per account as well as per network: guesses spread across many IPs or fresh tickets still hit this
-  if (limited(`mfa-acct:${x._id}`, 10, 15 * 60_000)) throw new HttpError(429, "Too many attempts. Wait 15 minutes and try again.");
+  if (await limited(`mfa-acct:${x._id}`, 10, 15 * 60_000)) throw new HttpError(429, "Too many attempts. Wait 15 minutes and try again.");
   const c = code.trim();
   let good = false, recovery = false;
   if (/^\d{6}$/.test(c.replace(/\s/g, ""))) {
@@ -78,15 +79,23 @@ async function spendCode(x: A, code: string) {
   return { recovery };
 }
 
-/** Sign-in, second half: ticket from the password step + a code. */
-export async function mfaSignIn(ticket: string, code: string) {
+/** Ticket from the password step + a code -> the user (code burnt). Shared by the web and the mobile sign-in. */
+export async function mfaCheck(ticket: string, code: string) {
   const t = await readMfaTicket(ticket);
   if (!t) throw new HttpError(401, "Sign-in timed out. Enter your password again.");
   const x: A = await User.findById(t.uid);
   if (!x || !x.active || x.exited || (x.tv ?? 0) !== t.tv || !x.mfa?.on) throw new HttpError(401, "Sign-in timed out. Enter your password again.");
+  if (await Company.exists({ _id: x.cid, "suspended.at": { $exists: true } })) throw new HttpError(403, "This company's account is suspended. Contact support.");
+  await ensureKey(x.cid); // the code secret is sealed with the company key; there's no session yet to have loaded it
   const { recovery } = await spendCode(x, code);
-  await setSession(String(x._id), x.tv ?? 0, { mfa: true });
   if (recovery) await audit({ _id: x._id, cid: x.cid, name: x.name } as SessionUser, "mfa", "account", x._id, "Signed in with a recovery code");
+  return { x, recovery };
+}
+
+/** Sign-in, second half (browser): ticket from the password step + a code. */
+export async function mfaSignIn(ticket: string, code: string) {
+  const { x, recovery } = await mfaCheck(ticket, code);
+  await setSession(String(x._id), x.tv ?? 0, { mfa: true });
   return { role: x.role, recoveryLeft: (x.mfa.rc?.length ?? 1) - (recovery ? 1 : 0) };
 }
 

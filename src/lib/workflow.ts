@@ -1,4 +1,5 @@
 import { ApprovalPolicy, Att, Company, Delegation, Req, Role, User, UserRole } from "./models";
+import { pushTo } from "./push";
 import { amountOf, DEFAULT_STEPS, matchPolicy, personStepActor, resolveSteps, type Delegation as Deleg, type Policy, type ReqType, type Snap } from "./approvals";
 import { holdsRole, type Actor } from "./permissions";
 import { applyReview, approvedTotal, type Line, type LineDecision } from "./expenses";
@@ -246,8 +247,9 @@ async function roleHolderEmails(cid: unknown, role: string) {
 
 export async function notifyDecision(r: A, emp: A) {
   try {
-    if (!(await mailOn(emp.cid, "approvals"))) return;
     const label = r.st === "rejected" ? "was rejected" : r.st === "approved" ? "was approved" : r.st === "closed" ? "was resolved" : "has an update";
+    void pushTo([emp._id], { title: `Your ${TYPE_LABEL[r.ty].toLowerCase()} request ${label}`, body: "Open the app for the details.", link: r.ty === "help" ? "/me/helpdesk" : `/me/${r.ty === "leave" ? "leave" : r.ty === "reimb" ? "reimbursements" : "loans"}` });
+    if (!(await mailOn(emp.cid, "approvals"))) return;
     const last = [...r.steps].reverse().find((s: A) => s.st !== "pending");
     await sendMail(emp.email, `Your ${TYPE_LABEL[r.ty].toLowerCase()} request ${label}`,
       layout(`Request ${label}`, last?.nt ? `Note: ${last.nt}` : "You can see the details in the portal.", summary(r), { label: "Open portal", path: r.ty === "help" ? "/me/helpdesk" : `/me/${r.ty === "leave" ? "leave" : r.ty === "reimb" ? "reimbursements" : "loans"}` }), { cid: emp.cid });

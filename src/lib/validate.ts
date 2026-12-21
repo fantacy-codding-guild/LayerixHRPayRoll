@@ -1,4 +1,10 @@
 import { z } from "zod";
+import { isDate } from "./dates.ts";
+
+// a real calendar day (February has 28 days, 29 in a leap year)
+const BAD_DAY = "That date doesn't exist (February has 28 days, 29 in a leap year)";
+export const realDayZ = (msg = "Date must be YYYY-MM-DD") => z.string().regex(/^\d{4}-\d{2}-\d{2}$/, msg).refine(isDate, BAD_DAY);
+const optDayZ = (msg: string) => z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/, msg).refine((s) => s === "" || isDate(s), BAD_DAY);
 
 export const RE = {
   gstin: /^\d{2}[A-Z]{5}\d{4}[A-Z][1-9A-Z]Z[0-9A-Z]$/,
@@ -24,7 +30,7 @@ export const pwZ = z
   .regex(/[A-Za-z]/, "Password needs a letter")
   .regex(/\d/, "Password needs a number");
 export const monthZ = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/, "Invalid month");
-const dateZ = z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/, "Date must be YYYY-MM-DD");
+const dateZ = optDayZ("Date must be YYYY-MM-DD");
 
 export const companyZ = z.object({
   name: z.string().trim().min(2, "Company name is required").max(120),
@@ -56,12 +62,13 @@ export const empZ = z.object({
   name: z.string().trim().min(2, "Employee name is required").max(80),
   email: emailZ,
   eid: z.string().trim().min(1, "Employee ID is required").max(20),
+  bioId: z.string().trim().max(40).regex(/^[\w-]*$/, "Device number: letters, digits, - and _ only").optional().default(""),
   desig: txt(60),
   dept: txt(60),
   loc: txt(60),
-  dob: z.string().regex(/^(\d{4}-\d{2}-\d{2})?$/, "Date of birth must be YYYY-MM-DD").default(""),
+  dob: optDayZ("Date of birth must be YYYY-MM-DD").default(""),
   gender: z.enum(["", "m", "f", "o"]).default(""),
-  doj: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date of joining is required"),
+  doj: realDayZ("Date of joining is required"),
   phone: plain(RE.phone, "Invalid mobile number"),
   pan: up(RE.pan, "Invalid PAN"),
   aadhaar4: plain(/^\d{4}$/, "Aadhaar: enter last 4 digits only"),
@@ -130,7 +137,7 @@ const nameList = z.array(z.string().trim().min(1).max(60)).max(60);
 export const settingsZ = z.object({
   branches: nameList, departments: nameList,
   weeklyOff: z.array(z.number().int().min(0).max(6)).max(7),
-  holidays: z.array(z.object({ d: z.string().regex(/^\d{4}-\d{2}-\d{2}$/), n: z.string().trim().min(1).max(60), br: z.string().max(60).default("") })).max(80),
+  holidays: z.array(z.object({ d: realDayZ(), n: z.string().trim().min(1).max(60), br: z.string().max(60).default("") })).max(80),
   leaveTypes: z.array(z.object({ c: z.string().trim().toUpperCase().min(1).max(8), n: z.string().trim().min(1).max(40), q: z.coerce.number().min(0).max(366), p: z.enum(["cl", "ml", "lop", "none"]) })).max(12),
   components: z.array(z.object({ k: z.string().trim().min(1).max(30).regex(/^[a-z0-9_]+$/, "Use lowercase letters, digits and _"), n: z.string().trim().min(1).max(40), t: z.enum(["e", "d"]) })).max(20),
   mail: z.object({ financeEmail: z.string().max(200).default(""), cc: z.string().max(200).default(""), fromName: z.string().max(60).default(""),
@@ -160,7 +167,7 @@ export const roleZ = z.object({
 export const assignZ = z.object({ uid: oidZ, roleId: oidZ, scope: z.enum(["self", "team", "dept", "branch", "company"]), scopeId: optOid });
 
 // ---------------- approvals (Phase 2) ----------------
-const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD");
+const ymd = realDayZ();
 export const policyZ = z.object({
   name: txt(60),
   type: z.enum(["leave", "reimb", "loan", "exp"]),
@@ -197,7 +204,7 @@ export const scheduleZ = z.object({
   freq: z.enum(["monthly", "weekly", "fortnightly"]),
   days: z.array(z.coerce.number().int().min(1).max(31)).max(10).optional(),
   weekday: z.coerce.number().int().min(0).max(6).optional(),
-  anchor: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  anchor: realDayZ().optional(),
   time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Time as HH:MM, for example 10:00"),
   cutoffDays: z.coerce.number().int().min(0).max(30),
   remindDays: z.coerce.number().int().min(0).max(30),

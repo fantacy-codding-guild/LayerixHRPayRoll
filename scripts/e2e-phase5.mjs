@@ -118,6 +118,8 @@ try {
   check("notice shortfall of 10 days is a deduction at gross / 30", notice?.t === "d" && notice?.a === 10000, JSON.stringify(notice));
   r = await call("hrA", "POST", `/api/fnf/${P.out._id}`, { ok: true });
   check("the person who prepared it cannot approve it", r.status === 403, `${r.status}`);
+  r = await call("hrA", "PUT", `/api/fnf/${P.hrA._id}`, { refresh: true });
+  check("nobody can prepare their own settlement, even HR", r.status === 403, `${r.status}`);
   r = await call("hrB", "POST", `/api/fnf/${P.out._id}`, { ok: true });
   check("a second HR person approves it", r.status === 200 && r.j.st === "approved", `${r.status} ${JSON.stringify(r.j)}`);
   r = await call("hrA", "PUT", `/api/fnf/${P.out._id}`, { refresh: true });
