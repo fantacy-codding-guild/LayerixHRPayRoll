@@ -52,6 +52,7 @@ const companySchema = new Schema(
     lastBackup: Date,
     autoSync: { type: Boolean, default: true },  // fill LOP / leave from attendance when generating payslips
     tdsAuto: { type: Boolean, default: false },  // suggest TDS automatically (verify with your CA first)
+    orgV2: { type: Boolean, default: false },    // true once scripts/migrate-org.mjs has moved this company to Branch/Department/Role records
   },
   opts
 );
@@ -77,7 +78,11 @@ const userSchema = new Schema(
     pf: { type: Boolean, default: true },
     esic: { type: Boolean, default: false },
     photo: String, // ~3-4 KB 96x96 JPEG data URL
-    branch: String,
+    branch: String,               // display copy of the branch name; branchId is the source of truth
+    branchId: { type: Schema.Types.ObjectId, index: true },
+    deptId: { type: Schema.Types.ObjectId, index: true },  // `dept` above is its display copy
+    teamId: { type: Schema.Types.ObjectId, index: true },
+    payGroupId: { type: Schema.Types.ObjectId, index: true }, // pay group (weekly / 15-day / monthly payout cycle); empty = company default
     mgr: Schema.Types.ObjectId,   // reports to
     mscope: String,               // manager access: "" | "dept" | "branch" (direct reports are always visible)
     fin: { type: Boolean, default: false },    // finance access: sees approved payments, marks them paid
@@ -88,10 +93,16 @@ const userSchema = new Schema(
     devices: [new Schema({ t: String, p: String, at: { type: Date, default: Date.now } }, { _id: false })], // push tokens
     fnf: Schema.Types.Mixed,          // saved full-and-final settlement
     tax: { fy: String, regime: String, d80c: Number, d80d: Number, rent: Number, hli: Number, nps: Number, oth: Number, at: Date },
+    // soft delete: the record, payslips, requests and attendance stay; the email is freed (original kept in delEmail)
+    deletedAt: Date, deletedBy: Schema.Types.ObjectId, delReason: String, delEmail: String, legalHold: { type: Boolean, default: false },
+    // two-step login (TOTP). key is encrypted like PAN; step = last time-step used (no replay); rc = hashed one-time recovery codes
+    // fails / lockTo are separate from the password counters: a correct password never resets them, only a correct code
+    mfa: { on: { type: Boolean, default: false }, key: secret, pend: secret, step: Number, rc: [String], at: Date, fails: Number, lockTo: Number },
   },
   opts
 );
 
+// Payslips, requests and batches carry money: "__v" + optimisticConcurrency make a stale save fail instead of overwriting.
 const slipSchema = new Schema(
   {
     uid: { type: Schema.Types.ObjectId, ref: "User" },
@@ -108,12 +119,18 @@ const slipSchema = new Schema(
     pfDate: String, pfDone: { type: Boolean, default: false },
     pub: { type: Boolean, default: false },
   },
-  { versionKey: false }
+  { versionKey: "__v", optimisticConcurrency: true }
 );
 slipSchema.index({ uid: 1, m: 1 }, { unique: true });
 slipSchema.index({ cid: 1, m: 1 });
 
-const stepSchema = new Schema({ r: String, st: { type: String, default: "pending" }, by: Schema.Types.ObjectId, bn: String, at: Date, nt: String }, { _id: false });
+// r = step kind (legacy "mgr" / "hr", or a Phase 2 policy step such as "team_lead"). Phase 2 adds:
+// uid / un = the approver snapshotted at submission (org changes later don't move it), role = a group step's role key,
+// since = when the step became current, esc = overdue reminder sent, obo = the approver a delegate acted for.
+const stepSchema = new Schema({
+  r: String, st: { type: String, default: "pending" }, by: Schema.Types.ObjectId, bn: String, at: Date, nt: String,
+  uid: Schema.Types.ObjectId, un: String, role: String, via: String, since: Date, esc: Boolean, obo: Schema.Types.ObjectId, oboN: String,
+}, { _id: false });
 const cmSchema = new Schema({ by: Schema.Types.ObjectId, bn: String, at: { type: Date, default: Date.now }, t: String, hr: Boolean }, { _id: false });
 
 // One collection for every approval workflow: leave, reimbursement, loan/advance, help desk
@@ -126,7 +143,7 @@ const reqSchema = new Schema(
     steps: [stepSchema], cm: [cmSchema],
     pay: { ref: String, on: String, batch: Schema.Types.ObjectId },
   },
-  { versionKey: false, timestamps: true }
+  { versionKey: "__v", optimisticConcurrency: true, timestamps: true }
 );
 reqSchema.index({ cid: 1, st: 1 });
 reqSchema.index({ uid: 1, ty: 1 });
@@ -145,19 +162,217 @@ const annSchema = new Schema(
 
 // Audit trail, auto-deleted after 400 days to protect the free-tier storage
 const auditSchema = new Schema(
-  { cid: Schema.Types.ObjectId, by: Schema.Types.ObjectId, bn: String, a: String, e: String, r: String, sm: String, at: { type: Date, default: Date.now, expires: 60 * 60 * 24 * 400 } },
+  { cid: Schema.Types.ObjectId, by: Schema.Types.ObjectId, bn: String, a: String, e: String, r: String, sm: String, at: { type: Date, default: Date.now } }, // kept for good (no TTL): audit rows are legal records
   { versionKey: false }
 );
 auditSchema.index({ cid: 1, at: -1 });
 
 const batchSchema = new Schema(
   { cid: Schema.Types.ObjectId, no: Number, items: [Schema.Types.ObjectId], total: Number, by: Schema.Types.ObjectId, bn: String,
-    st: { type: String, default: "sent" }, ref: String, on: String, at: { type: Date, default: Date.now } },
+    st: { type: String, default: "sent" }, ref: String, on: String, at: { type: Date, default: Date.now },
+    pby: Schema.Types.ObjectId, pbn: String, pat: Date, // who marked it paid: never the person who made the batch (maker-checker)
+    // Phase 4 ledger batches: st = prepared -> released -> paid ("sent" = a batch made before the ledger existed)
+    ledger: Boolean, mode: String, source: String, rby: Schema.Types.ObjectId, rbn: String, rat: Date, why: String },
+  { versionKey: "__v", optimisticConcurrency: true }
+);
+batchSchema.index({ cid: 1, no: 1 }, { unique: true }); // two batches can never share a number
+
+// ---------------- payables ledger (Phase 4) ----------------
+// One row per thing the company owes someone: an approved expense / reimbursement / loan, or a published payslip.
+// status: approved -> batched -> released -> paid, or failed (back to approved with a reason), held, cancelled.
+// Only "approved" rows can join a batch, inside a transaction, so nothing is ever paid twice.
+const payHistSchema = new Schema({ st: String, by: Schema.Types.ObjectId, bn: String, at: { type: Date, default: Date.now }, note: String }, { _id: false });
+const payableSchema = new Schema(
+  {
+    cid: { type: Schema.Types.ObjectId, required: true },
+    uid: { type: Schema.Types.ObjectId, required: true },
+    source: { type: String, required: true }, // expense | reimbursement | loan | salary (later: fnf, bonus)
+    sourceId: { type: Schema.Types.ObjectId, required: true }, // the Req or Payslip
+    amount: { type: Number, required: true },
+    label: String, // "Expense claim, 5 lines (1 Dec to 19 Dec)" / "Salary December 2026"
+    month: String, // salary month, YYYY-MM
+    dueDate: String, payGroupId: Schema.Types.ObjectId,
+    status: { type: String, default: "approved" },
+    mode: String, batchId: Schema.Types.ObjectId, lineRef: String, utr: String, paidOn: String, failReason: String, holdReason: String,
+    createdBy: Schema.Types.ObjectId, releasedBy: Schema.Types.ObjectId,
+    hist: [payHistSchema], // every status change: who, when, why
+  },
+  { versionKey: "__v", optimisticConcurrency: true, timestamps: true }
+);
+payableSchema.index({ source: 1, sourceId: 1 }, { unique: true }); // one payable per approved item, ever
+payableSchema.index({ cid: 1, status: 1 });
+payableSchema.index({ batchId: 1 });
+
+// ---------------- organisation (Phase 1) ----------------
+// `src` marks who created a record: "migration" rows are removed by `migrate-org.mjs --rollback`,
+// "head" rows are role grants kept in step with a unit's head / team lead.
+const branchSchema = new Schema(
+  {
+    cid: { type: Schema.Types.ObjectId, required: true },
+    name: { type: String, required: true, trim: true }, code: String, state: String, address: String, pincode: String,
+    isMain: { type: Boolean, default: false },
+    head: Schema.Types.ObjectId,
+    active: { type: Boolean, default: true },
+    src: String,
+  },
+  { timestamps: true }
+);
+branchSchema.index({ cid: 1, name: 1 }, { unique: true });
+branchSchema.index({ cid: 1 }, { unique: true, partialFilterExpression: { isMain: true } }); // at most one main branch
+
+const deptSchema = new Schema(
+  {
+    cid: { type: Schema.Types.ObjectId, required: true },
+    name: { type: String, required: true, trim: true }, code: String,
+    branchId: { type: Schema.Types.ObjectId, default: null }, // null = company-wide department
+    head: Schema.Types.ObjectId,
+    active: { type: Boolean, default: true },
+    src: String,
+  },
+  { timestamps: true }
+);
+deptSchema.index({ cid: 1, branchId: 1, name: 1 }, { unique: true });
+
+const teamSchema = new Schema(
+  {
+    cid: { type: Schema.Types.ObjectId, required: true },
+    name: { type: String, required: true, trim: true },
+    deptId: { type: Schema.Types.ObjectId, required: true },
+    lead: Schema.Types.ObjectId,
+    active: { type: Boolean, default: true },
+  },
+  { timestamps: true }
+);
+teamSchema.index({ cid: 1, deptId: 1, name: 1 }, { unique: true });
+
+const roleSchema = new Schema(
+  {
+    cid: { type: Schema.Types.ObjectId, required: true },
+    key: String, // set for seeded system roles (hr_admin, branch_manager, ...)
+    name: { type: String, required: true, trim: true },
+    system: { type: Boolean, default: false },
+    perms: [String],
+    defaultScope: { type: String, default: "self" },
+    upg: Number, // permission upgrades already applied to this seeded role
+  },
+  { timestamps: true }
+);
+roleSchema.index({ cid: 1, name: 1 }, { unique: true });
+roleSchema.index({ cid: 1, key: 1 }, { unique: true, partialFilterExpression: { key: { $type: "string" } } });
+
+const userRoleSchema = new Schema(
+  {
+    cid: { type: Schema.Types.ObjectId, required: true },
+    uid: { type: Schema.Types.ObjectId, required: true, index: true },
+    roleId: { type: Schema.Types.ObjectId, required: true, index: true },
+    scope: { type: String, required: true }, // self | team | dept | branch | company
+    scopeId: Schema.Types.ObjectId,          // the team / dept / branch; empty = the holder's own unit
+    src: { type: String, default: "manual" }, // manual | head | migration
+    by: Schema.Types.ObjectId,
+  },
+  { timestamps: true }
+);
+userRoleSchema.index({ cid: 1, uid: 1 });
+
+// ---------------- approvals (Phase 2) ----------------
+const policySchema = new Schema(
+  {
+    cid: { type: Schema.Types.ObjectId, required: true, index: true },
+    name: { type: String, trim: true },
+    type: { type: String, required: true },       // leave | reimb | loan
+    minAmount: { type: Number, default: 0 },      // rupees; days for leave
+    maxAmount: { type: Number, default: null },   // null = no upper limit
+    branchId: { type: Schema.Types.ObjectId, default: null },
+    deptId: { type: Schema.Types.ObjectId, default: null },
+    steps: [String],                              // see lib/approvals.ts StepKind
+    active: { type: Boolean, default: true },
+  },
+  { timestamps: true }
+);
+
+const delegationSchema = new Schema(
+  {
+    cid: { type: Schema.Types.ObjectId, required: true },
+    fromUid: { type: Schema.Types.ObjectId, required: true },
+    toUid: { type: Schema.Types.ObjectId, required: true },
+    fromDate: { type: String, required: true }, toDate: { type: String, required: true }, // YYYY-MM-DD, inclusive
+    types: [String],                              // empty = every request type
+    reason: String,
+    by: Schema.Types.ObjectId,
+  },
+  { timestamps: true }
+);
+delegationSchema.index({ cid: 1, toUid: 1, toDate: 1 });
+delegationSchema.index({ cid: 1, fromUid: 1 });
+
+// ---------------- expenses (Phase 3) ----------------
+const expCatSchema = new Schema(
+  {
+    cid: { type: Schema.Types.ObjectId, required: true, index: true },
+    key: String, // seeded categories: bike | ticket | da | material | food | other
+    name: { type: String, required: true, trim: true },
+    kind: { type: String, required: true }, // actual | per_km | per_day
+    rate: Number, rateFoodProvided: Number, rateFoodNotProvided: Number,
+    dailyLimit: { type: Number, default: null }, monthlyLimit: { type: Number, default: null },
+    receiptAbove: { type: Number, default: null }, receiptHard: Boolean, needsReason: Boolean, needsRoute: Boolean,
+    taxTreatment: { type: String, default: "reimbursement" }, // reimbursement | taxable_allowance (confirm with CA)
+    active: { type: Boolean, default: true },
+  },
+  { timestamps: true }
+);
+expCatSchema.index({ cid: 1, name: 1 }, { unique: true });
+
+// Where each company keeps its documents: Layerix storage (default, billable by usage) or its own cloud / NAS.
+// secret = the password / client secret / secret key, encrypted with DATA_KEY and never sent back to the browser.
+// A change of store makes a NEW row and deactivates the old one, which is kept: files saved there still open.
+const storageCfgSchema = new Schema(
+  { cid: { type: Schema.Types.ObjectId, required: true }, provider: { type: String, required: true }, settings: Schema.Types.Mixed, secret: secret,
+    active: { type: Boolean, default: true }, ok: Boolean, checkedAt: Date, by: Schema.Types.ObjectId, bn: String, at: { type: Date, default: Date.now } },
+  { versionKey: false, toJSON: { getters: true }, toObject: { getters: true } }
+);
+storageCfgSchema.index({ cid: 1, active: 1 });
+export const StorageConfig = models.StorageConfig || model("StorageConfig", storageCfgSchema);
+
+// Where each stored file lives: store = layerix | m365 | webdav | s3 ("gridfs" = Layerix storage, older rows), cfg = the
+// StorageConfig it was saved with, ref = the file's id in that store. Receipts saved before this table existed have no row:
+// they are in Layerix storage (GridFS), found by their own metadata.
+const storedFileSchema = new Schema(
+  { cid: Schema.Types.ObjectId, uid: Schema.Types.ObjectId, purpose: String, key: String, name: String, type: String, size: Number, store: String, cfg: Schema.Types.ObjectId, ref: String, at: { type: Date, default: Date.now } },
   { versionKey: false }
 );
-batchSchema.index({ cid: 1, no: -1 });
+storedFileSchema.index({ cid: 1, purpose: 1 });
+export const StoredFile = models.StoredFile || model("StoredFile", storedFileSchema);
+export const Payable = models.Payable || model("Payable", payableSchema);
+
+const receiptSchema = new Schema({ id: Schema.Types.ObjectId, name: String, type: String, size: Number }, { _id: false });
+
+// A draft line, saved as the employee spends. Submitting copies lines into an "exp" request (Req.d.lines) and marks them.
+const expLineSchema = new Schema(
+  {
+    cid: { type: Schema.Types.ObjectId, required: true },
+    uid: { type: Schema.Types.ObjectId, required: true },
+    catId: Schema.Types.ObjectId, catName: String, kind: String, taxTreatment: String,
+    date: String, km: Number, foodProvided: Boolean, rate: Number, amount: Number,
+    from: String, to: String, mode: String, ticketRef: String, item: String, vendor: String, billNo: String, reason: String,
+    receipts: [receiptSchema],
+    st: { type: String, default: "draft" }, // draft | submitted
+    reqId: Schema.Types.ObjectId,
+  },
+  { timestamps: true }
+);
+expLineSchema.index({ cid: 1, uid: 1, st: 1, date: 1 });
+expLineSchema.index({ cid: 1, billNo: 1 });
 
 export const Company = models.Company || model("Company", companySchema);
+export const ExpenseCategory = models.ExpenseCategory || model("ExpenseCategory", expCatSchema);
+export const ExpenseLine = models.ExpenseLine || model("ExpenseLine", expLineSchema);
+export const ApprovalPolicy = models.ApprovalPolicy || model("ApprovalPolicy", policySchema);
+export const Delegation = models.Delegation || model("Delegation", delegationSchema);
+export const Branch = models.Branch || model("Branch", branchSchema);
+export const Department = models.Department || model("Department", deptSchema);
+export const Team = models.Team || model("Team", teamSchema);
+export const Role = models.Role || model("Role", roleSchema);
+export const UserRole = models.UserRole || model("UserRole", userRoleSchema);
 export const User = models.User || model("User", userSchema);
 export const Payslip = models.Payslip || model("Payslip", slipSchema);
 export const Req = models.Req || model("Req", reqSchema);
@@ -166,5 +381,5 @@ export const Ann = models.Ann || model("Ann", annSchema);
 export const Audit = models.Audit || model("Audit", auditSchema);
 export const Batch = models.Batch || model("Batch", batchSchema);
 
-export const SAFE = "-pw -otp -otpExp -otpTries -otpAt -fails -lockTo";
+export const SAFE = "-pw -otp -otpExp -otpTries -otpAt -fails -lockTo -mfa.key -mfa.pend -mfa.rc -mfa.step -mfa.fails -mfa.lockTo";
 export const LIST_SAFE = SAFE + " -photo -pan -acc -tax -extras"; // heavy or decrypted fields kept out of list queries

@@ -1,14 +1,23 @@
 import { redirect } from "next/navigation";
 import { getUser } from "@/lib/auth";
 import { db } from "@/lib/db";
-import { User } from "@/lib/models";
+import { Delegation, User } from "@/lib/models";
+import { loadActor } from "@/lib/org";
+import { can, widest } from "@/lib/permissions";
+import { todayIST } from "@/lib/dates";
 import Shell, { type NavEntry } from "@/components/Shell";
 
 export default async function EmpLayout({ children }: { children: React.ReactNode }) {
   const u = await getUser();
   if (!u || u.role !== "emp") redirect("/login");
   await db();
-  const isMgr = !!u.mscope || !!(await User.exists({ cid: u.cid, mgr: u._id, exited: { $ne: true } }));
+  const actor = await loadActor(u);
+  const today = todayIST();
+  // approvers: old-style managers, anyone holding an approval permission (unit heads, assigned roles), or an active delegate
+  const seesSpend = widest(actor, "expense.view_team") !== null; // employees' own grant doesn't include it
+  const isMgr = !!u.mscope || can(actor, "leave.approve") || can(actor, "expense.approve") ||
+    !!(await User.exists({ cid: u.cid, mgr: u._id, exited: { $ne: true } })) ||
+    !!(await Delegation.exists({ cid: u.cid, toUid: u._id, fromDate: { $lte: today }, toDate: { $gte: today } }));
   const nav: NavEntry[] = [
     { href: "/me", label: "Overview", icon: "dashboard" },
     { section: "My time" },
@@ -17,10 +26,11 @@ export default async function EmpLayout({ children }: { children: React.ReactNod
     { href: "/me/holidays", label: "Holidays", icon: "calendar" },
     { section: "My money" },
     { href: "/me/payslips", label: "Payslips", icon: "file" },
+    { href: "/me/expenses", label: "Expense claims", icon: "payroll" },
     { href: "/me/reimbursements", label: "Reimbursements", icon: "payroll" },
     { href: "/me/loans", label: "Loans and advances", icon: "payroll" },
     { href: "/me/tax", label: "Tax declaration", icon: "file" },
-    ...(isMgr ? ([{ section: "My team" }, { href: "/me/approvals", label: "Approvals", icon: "inbox", badge: true }, { href: "/me/team", label: "Team attendance", icon: "users" }] as NavEntry[]) : []),
+    ...(isMgr ? ([{ section: "My team" }, { href: "/me/approvals", label: "Approvals", icon: "inbox", badge: true }, { href: "/me/delegation", label: "Away? Hand off approvals", icon: "users" }, ...(seesSpend ? [{ href: "/me/spend", label: "Team spend", icon: "chart" }] : []), { href: "/me/team", label: "Team attendance", icon: "users" }] as NavEntry[]) : []),
     ...(u.fin ? ([{ section: "Finance" }, { href: "/me/payments", label: "Payments", icon: "download" }] as NavEntry[]) : []),
     { section: "Company" },
     { href: "/me/helpdesk", label: "Help desk", icon: "chat" },

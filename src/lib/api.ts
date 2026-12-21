@@ -18,6 +18,9 @@ export function handler<A extends unknown[]>(fn: (...a: A) => Promise<Response>)
         const keys = Object.keys((e as { keyPattern?: object }).keyPattern ?? {});
         return NextResponse.json({ error: keys.includes("email") ? "Email already registered" : "This record already exists" }, { status: 409 });
       }
+      if (err.name === "VersionError") return NextResponse.json({ error: "Someone else changed this at the same time. Reload and try again." }, { status: 409 });
+      if (err.code === 112 || (err as { errorLabels?: string[] }).errorLabels?.includes("TransientTransactionError"))
+        return NextResponse.json({ error: "Someone else changed this at the same time. Reload and try again." }, { status: 409 });
       if (err.name === "CastError") return NextResponse.json({ error: "Not found" }, { status: 404 });
       console.error(e);
       return NextResponse.json({ error: "Server error" }, { status: 500 });

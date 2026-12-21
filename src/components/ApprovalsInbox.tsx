@@ -4,8 +4,9 @@ import { api } from "@/lib/client";
 import { Avatar, Badge, Btn, Card, Empty, Msg, PageHeader, inputCls } from "./ui";
 import { useApi, useSubmit, type Any } from "./hooks";
 import { Steps, StatusBadge, Thread, describe } from "./RequestPage";
+import ExpenseReview from "./ExpenseReview";
 
-const LABEL: Record<string, string> = { leave: "Leave", reimb: "Reimbursement", loan: "Loan / advance", help: "Help desk" };
+const LABEL: Record<string, string> = { exp: "Expense claim", leave: "Leave", reimb: "Reimbursement", loan: "Loan / advance", help: "Help desk" };
 const age = (d: string) => { const n = Math.floor((Date.now() - new Date(d).getTime()) / 86400e3); return n <= 0 ? "today" : `${n} day${n > 1 ? "s" : ""} ago`; };
 
 export default function ApprovalsInbox({ hr }: { hr: boolean }) {
@@ -18,7 +19,7 @@ export default function ApprovalsInbox({ hr }: { hr: boolean }) {
   const { run, busy } = useSubmit();
 
   const items: Any[] = data?.items ?? [];
-  const tabs = hr ? ["", "leave", "reimb", "loan", "help"] : ["", "leave", "reimb", "loan"];
+  const tabs = hr ? ["", "exp", "leave", "reimb", "loan", "help"] : ["", "exp", "leave", "reimb", "loan"];
   const toggle = (id: string) => { const n = new Set(sel); n.has(id) ? n.delete(id) : n.add(id); setSel(n); };
   const actionable = items.filter((i) => i.canAct && i.ty !== "help");
 
@@ -72,10 +73,12 @@ export default function ApprovalsInbox({ hr }: { hr: boolean }) {
                 <p className="mt-2 text-sm font-medium text-slate-800">{d.title}</p>
                 {d.lines.map((l, i) => <p key={i} className="text-xs text-slate-500">{l}</p>)}
                 <Steps r={r} />
+                {r.ty === "exp" && <ExpenseReview r={r} canAct={r.canAct} onDone={reload} onMsg={setMsg} />}
                 {r.ty === "help" && (open === r._id ? <Thread r={r} onSent={reload} /> : <button className="mt-2 text-xs font-medium text-brand-600" onClick={() => setOpen(r._id)}>Open conversation</button>)}
-                {!r.canAct && r.ty !== "help" && <p className="mt-1 text-xs text-amber-700">Waiting for {r.steps.find((s: Any) => s.st === "pending")?.r === "mgr" ? "the manager" : "HR"}</p>}
+                {r.canAct && r.delegated && <p className="mt-1 text-xs text-sapphire-700">You are approving on someone&apos;s behalf (hand-off)</p>}
+                {!r.canAct && r.ty !== "help" && (() => { const s = r.steps.find((x: Any) => x.st === "pending"); return <p className="mt-1 text-xs text-amber-700">Waiting for {s?.un ?? (s?.r === "mgr" ? "the manager" : s?.r === "finance" ? "Finance" : "HR")}</p>; })()}
               </div>
-              {r.canAct && (
+              {r.canAct && r.ty !== "exp" && (
                 <div className="flex shrink-0 flex-col gap-2">
                   {r.ty === "help" ? <Btn variant="sec" className="!py-1.5" disabled={busy} onClick={() => decide([r._id], "approved")}>Mark resolved</Btn> : (
                     <>

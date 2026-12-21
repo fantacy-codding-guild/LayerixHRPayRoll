@@ -8,7 +8,7 @@ export function TrendChart({ data, aLabel = "Gross", bLabel = "Net pay" }: { dat
         {data.map((d) => (
           <div key={d.label} className="flex h-full flex-1 items-end justify-center gap-1" title={`${d.label}: ${aLabel} ${short(d.a)}, ${bLabel} ${short(d.b)}`}>
             <div className="w-full max-w-7 rounded-t bg-brand-600" style={{ height: `${Math.max(2, (d.a / max) * 100)}%` }} />
-            <div className="w-full max-w-7 rounded-t bg-accent-500" style={{ height: `${Math.max(2, (d.b / max) * 100)}%` }} />
+            <div className="w-full max-w-7 rounded-t bg-gold-500" style={{ height: `${Math.max(2, (d.b / max) * 100)}%` }} />
           </div>
         ))}
       </div>
@@ -22,7 +22,7 @@ export function TrendChart({ data, aLabel = "Gross", bLabel = "Net pay" }: { dat
       </div>
       <div className="mt-3 flex gap-4 text-xs text-slate-500">
         <span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm bg-brand-600" />{aLabel}</span>
-        <span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm bg-accent-500" />{bLabel}</span>
+        <span className="flex items-center gap-1.5"><i className="h-2.5 w-2.5 rounded-sm bg-gold-500" />{bLabel}</span>
       </div>
     </div>
   );

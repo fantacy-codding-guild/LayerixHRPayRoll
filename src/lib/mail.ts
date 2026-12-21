@@ -14,7 +14,7 @@ export function layout(title: string, intro: string, rows?: [string, string][], 
         .join("")}</table>`
     : "";
   const btn = cta
-    ? `<p style="margin:24px 0"><a href="${APP_URL()}${cta.path}" style="background:#0f4aa3;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">${esc(cta.label)}</a></p>`
+    ? `<p style="margin:24px 0"><a href="${APP_URL()}${cta.path}" style="background:#005F6A;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">${esc(cta.label)}</a></p>`
     : "";
   return `<div style="font-family:Arial,sans-serif;max-width:520px;color:#0f172a"><h2 style="margin:0 0 12px">${esc(title)}</h2><p style="line-height:1.5">${intro}</p>${table}${btn}<p style="color:#94a3b8;font-size:12px">Sent by the payroll portal. Please do not reply to this email.</p></div>`;
 }

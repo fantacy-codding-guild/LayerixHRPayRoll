@@ -39,9 +39,15 @@ export default function Page() {
 
       {tab === "Organisation" && (
         <div className="grid gap-6 lg:grid-cols-2">
+          <p className="rounded-lg border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-800 lg:col-span-2">
+            Branch heads, the main branch, teams and roles are now managed on <a href="/hr/org" className="font-semibold underline">Organisation and roles</a>.
+            {s.orgV2 ? " These lists are kept in step with it automatically and can't be edited here." : " The lists below are the old name lists, used until your data is migrated."}
+          </p>
+          {!s.orgV2 && <>
           <Card title="Branches" subtitle="Used for holidays, manager access and reports"><ListEditor items={s.branches ?? []} onChange={(v) => setS({ ...s, branches: v })} placeholder="e.g. Bengaluru HQ" /></Card>
           <Card title="Departments"><ListEditor items={s.departments ?? []} onChange={(v) => setS({ ...s, departments: v })} placeholder="e.g. Engineering" /></Card>
           <div><Btn disabled={busy} onClick={() => save(["branches", "departments"], "Organisation")}>Save organisation</Btn></div>
+          </>}
         </div>
       )}
 
@@ -99,10 +105,11 @@ export default function Page() {
       {tab === "Backup" && (
         <Card title="Backup" subtitle="The free MongoDB plan does not back your data up. Download this every month and keep it somewhere safe.">
           <div className="flex flex-wrap items-center gap-4">
-            <a href="/api/backup" className={btnCls("pri")}><Icon name="download" className="h-4 w-4" />Download full backup (Excel)</a>
+            <a href="/api/backup" className={btnCls("pri")}><Icon name="download" className="h-4 w-4" />Download backup (Excel)</a>
+            <a href="/api/backup?full=1" className={btnCls("sec")}>With full PAN and bank numbers</a>
             {days === null ? <Badge tone="red">Never backed up</Badge> : <Badge tone={days > 30 ? "amber" : "green"}>Last backup {fmtDate(String(s.lastBackup).slice(0, 10))}</Badge>}
           </div>
-          <p className="mt-4 text-xs text-slate-500">The file holds employees (with PAN and bank details), payslips, requests, 12 months of attendance and the audit log. Treat it as confidential.</p>
+          <p className="mt-4 text-xs text-slate-500">The file holds employees, payslips, requests, 12 months of attendance and the audit log. PAN and bank account numbers show only their last 4 characters. The full version needs the full-backup permission and a sign-in with two-step login, and is recorded in the audit log. Treat either file as confidential.</p>
         </Card>
       )}
     </>

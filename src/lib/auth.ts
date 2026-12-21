@@ -8,7 +8,7 @@ const key = () => new TextEncoder().encode(process.env.JWT_SECRET);
 const COOKIE = "sid";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-export type SessionUser = { _id: any; cid: any; role: "hr" | "md" | "emp" | "fin"; name: string; email: string; dept?: string; branch?: string; mscope?: string; bscope?: string[]; fin?: boolean; seeSal?: boolean; mgr?: any; tv?: number };
+export type SessionUser = { _id: any; cid: any; role: "hr" | "md" | "emp" | "fin"; name: string; email: string; dept?: string; branch?: string; mscope?: string; bscope?: string[]; fin?: boolean; seeSal?: boolean; mgr?: any; tv?: number; branchId?: any; deptId?: any; teamId?: any; mfaOk?: boolean };
 
 // The session check used to hit the database on every request. A 20-second cache removes most of that load
 // (the free MongoDB tier is capped at about 100 operations/second). Password change or exit takes effect within 20 s.
@@ -16,12 +16,13 @@ const cache = new Map<string, { u: SessionUser | null; exp: number }>();
 export const dropSession = (uid: string) => { for (const [k, v] of cache) if (v.u && String(v.u._id) === uid) cache.delete(k); };
 
 /** Signs a session token. Browsers get it as an httpOnly cookie; the mobile app (header x-client: mobile) also receives it in the response body. */
-export async function issueToken(uid: string, tv = 0, days = 7) {
-  return new SignJWT({ tv }).setProtectedHeader({ alg: "HS256" }).setSubject(uid).setExpirationTime(`${days}d`).sign(key());
+/** `mfa: true` marks a session that was opened with a two-step code: only those can release payments. */
+export async function issueToken(uid: string, tv = 0, days = 7, mfa = false) {
+  return new SignJWT(mfa ? { tv, mfa: true } : { tv }).setProtectedHeader({ alg: "HS256" }).setSubject(uid).setExpirationTime(`${days}d`).sign(key());
 }
 
-export async function setSession(uid: string, tv = 0, o: { mobile?: boolean } = {}) {
-  const token = await issueToken(uid, tv, o.mobile ? 30 : 7);
+export async function setSession(uid: string, tv = 0, o: { mobile?: boolean; mfa?: boolean } = {}) {
+  const token = await issueToken(uid, tv, o.mobile ? 30 : 7, !!o.mfa);
   if (!o.mobile) {
     (await cookies()).set(COOKIE, token, {
       httpOnly: true, sameSite: "lax", secure: process.env.NODE_ENV === "production" && process.env.COOKIE_INSECURE !== "1", path: "/", maxAge: 7 * 86400,
@@ -45,9 +46,10 @@ export async function getUser(): Promise<SessionUser | null> {
   try {
     const { payload } = await jwtVerify(t, key());
     await db();
-    const u = await User.findById(payload.sub).select("cid role name email active exited tv dept branch mscope bscope fin seeSal mgr").lean();
+    const u = await User.findById(payload.sub).select("cid role name email active exited tv dept branch mscope bscope fin seeSal mgr branchId deptId teamId").lean();
+    if (payload.p) return null; // a two-step ticket is never a session
     const ok = u && u.active && !u.exited && (u.tv ?? 0) === ((payload.tv as number) ?? 0);
-    const out = ok ? (u as SessionUser) : null;
+    const out = ok ? ({ ...u, mfaOk: payload.mfa === true } as SessionUser) : null;
     if (cache.size > 5000) cache.clear();
     cache.set(t, { u: out, exp: Date.now() + 20_000 });
     return out;
@@ -97,4 +99,26 @@ export async function requireFinance() {
   const u = await requireUser();
   if (u.role !== "hr" && u.role !== "fin" && !u.fin) throw new HttpError(403, "Not allowed");
   return u;
+}
+
+// --- two-step login ------------------------------------------------------------------------------------------------
+// After a correct password, an account with two-step login gets a 5-minute ticket (not a session) to exchange for a code.
+// Tickets are signed with a key derived from JWT_SECRET, so a ticket can never pass as a session token.
+const ticketKey = () => new TextEncoder().encode(`${process.env.JWT_SECRET}:mfa-ticket`);
+
+export const mfaTicket = (uid: string, tv: number) =>
+  new SignJWT({ tv, p: "mfa" }).setProtectedHeader({ alg: "HS256" }).setSubject(uid).setExpirationTime("5m").sign(ticketKey());
+
+export async function readMfaTicket(t: string) {
+  try {
+    const { payload } = await jwtVerify(t, ticketKey());
+    return payload.p === "mfa" && payload.sub ? { uid: payload.sub, tv: (payload.tv as number) ?? 0 } : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Releasing money needs a session opened with a two-step code. */
+export function requireMfa(u: SessionUser) {
+  if (!u.mfaOk) throw new HttpError(403, "Releasing payments needs two-step login. Turn it on under Security, then sign out and sign in again with your code.");
 }

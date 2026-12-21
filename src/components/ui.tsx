@@ -80,6 +80,9 @@ const tones = {
   accent: "border-l-accent-500",
   amber: "border-l-amber-500",
   slate: "border-l-slate-400",
+  sapphire: "border-l-sapphire-500",
+  plum: "border-l-plum-500",
+  gold: "border-l-gold-500",
 };
 export function Stat({ label, value, sub, tone = "brand" }: { label: string; value: ReactNode; sub?: ReactNode; tone?: keyof typeof tones }) {
   return (
@@ -97,6 +100,9 @@ const badgeTones = {
   red: "bg-red-50 text-red-700 ring-red-600/20",
   slate: "bg-slate-100 text-slate-600 ring-slate-500/20",
   blue: "bg-brand-50 text-brand-700 ring-brand-600/20",
+  sapphire: "bg-sapphire-50 text-sapphire-700 ring-sapphire-500/20",
+  plum: "bg-plum-50 text-plum-700 ring-plum-500/20",
+  gold: "bg-gold-50 text-gold-700 ring-gold-500/30",
 };
 export function Badge({ tone = "slate", children }: { tone?: keyof typeof badgeTones; children: ReactNode }) {
   return <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium ring-1 ring-inset ${badgeTones[tone]}`}>{children}</span>;
@@ -130,14 +136,15 @@ export function AuthShell({ title, subtitle, children, wide = false }: { title: 
     <div className="flex min-h-screen">
       <aside className="relative hidden w-[40%] max-w-lg flex-col justify-between overflow-hidden bg-gradient-to-br from-brand-800 via-brand-700 to-brand-900 p-10 text-white lg:flex">
         <div className="pointer-events-none absolute -right-24 -top-24 h-72 w-72 rounded-full bg-white/5" />
-        <div className="pointer-events-none absolute -bottom-32 -left-16 h-80 w-80 rounded-full bg-accent-500/10" />
+        <div className="pointer-events-none absolute -bottom-32 -left-16 h-80 w-80 rounded-full bg-plum-500/25" />
+        <div className="pointer-events-none absolute right-10 top-1/2 h-40 w-40 rounded-full bg-gold-500/10" />
         <div className="relative inline-block self-start rounded-xl bg-white px-4 py-3 shadow-lg"><Logo className="h-10" /></div>
         <div className="relative">
           <h2 className="text-3xl font-semibold leading-tight">Payroll and HR in one secure portal</h2>
           <ul className="mt-6 space-y-3 text-sm text-brand-100">
             {points.map((t) => (
               <li key={t} className="flex items-start gap-3">
-                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-accent-500 text-white"><Icon name="check" className="h-3 w-3" /></span>
+                <span className="mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-gold-500 text-brand-900"><Icon name="check" className="h-3 w-3" /></span>
                 {t}
               </li>
             ))}

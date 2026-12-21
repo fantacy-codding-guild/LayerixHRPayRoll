@@ -43,8 +43,8 @@ export default function OtpFlow({ mode }: { mode: "activate" | "reset" }) {
       if (pw !== pw2) return setErr("Passwords do not match");
       setErr("");
       try {
-        const j = await api<{ role: string }>("/api/auth/reset", "POST", { email, otp, password: pw });
-        r.replace(j.role === "emp" ? "/me" : "/hr");
+        const j = await api<{ role: string; signIn?: boolean }>("/api/auth/reset", "POST", { email, otp, password: pw });
+        r.replace(j.signIn ? "/login?reset=1" : j.role === "emp" ? "/me" : "/hr"); // two-step accounts sign in with their app code
         r.refresh();
         await new Promise((res) => setTimeout(res, 1500));
       } catch (x) { setErr((x as Error).message); }

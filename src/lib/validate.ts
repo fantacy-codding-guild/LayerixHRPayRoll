@@ -138,3 +138,51 @@ export const settingsZ = z.object({
   autoSync: z.boolean(), tdsAuto: z.boolean(),
 }).partial();
 export const changePwZ = z.object({ current: z.string().min(1).max(100), password: pwZ });
+
+// ---------------- organisation (Phase 1) ----------------
+export const oidZ = z.string().regex(/^[0-9a-f]{24}$/, "Invalid id");
+const optOid = z.union([oidZ, z.literal(""), z.null()]).transform((v) => v || null).default(null);
+const unitName = z.string().trim().min(1, "Name is required").max(60);
+export const branchZ = z.object({
+  name: unitName, code: txt(20), state: z.string({ error: "State is required (professional tax depends on it)" }).trim().min(2, "State is required (professional tax depends on it)").max(40), address: txt(200), pincode: plain(RE.pin, "Invalid PIN code"),
+  isMain: z.boolean().default(false), head: optOid, active: z.boolean().default(true),
+});
+export const deptZ = z.object({ name: unitName, code: txt(20), branchId: optOid, head: optOid, active: z.boolean().default(true) });
+export const teamZ = z.object({ name: unitName, deptId: oidZ, lead: optOid, active: z.boolean().default(true), members: z.array(oidZ).max(500).optional() });
+export const roleZ = z.object({
+  name: z.string().trim().min(2, "Role name is required").max(60),
+  perms: z.array(z.string().max(40)).max(60),
+  defaultScope: z.enum(["self", "team", "dept", "branch", "company"]),
+});
+export const assignZ = z.object({ uid: oidZ, roleId: oidZ, scope: z.enum(["self", "team", "dept", "branch", "company"]), scopeId: optOid });
+
+// ---------------- approvals (Phase 2) ----------------
+const ymd = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Date must be YYYY-MM-DD");
+export const policyZ = z.object({
+  name: txt(60),
+  type: z.enum(["leave", "reimb", "loan", "exp"]),
+  minAmount: z.coerce.number().min(0).max(100000000).default(0),
+  maxAmount: z.union([z.coerce.number().min(0).max(100000000), z.literal(""), z.null()]).transform((v) => (v === "" || v === null ? null : v)).default(null),
+  branchId: optOid, deptId: optOid,
+  steps: z.array(z.string().max(40)).min(1, "Add at least one approval step").max(6),
+  active: z.boolean().default(true),
+});
+export const delegationZ = z.object({
+  fromUid: optOid, // empty = yourself; HR with role.manage may set it for someone else
+  toUid: oidZ,
+  fromDate: ymd, toDate: ymd,
+  types: z.array(z.enum(["leave", "reimb", "loan", "exp"])).max(4).default([]),
+  reason: txt(200),
+});
+
+// ---------------- expenses (Phase 3) ----------------
+const optMoney = z.union([z.coerce.number().min(0).max(10000000), z.literal(""), z.null()]).transform((v) => (v === "" || v === null ? null : v)).default(null);
+export const expCatZ = z.object({
+  name: z.string().trim().min(2, "Name is required").max(60),
+  kind: z.enum(["actual", "per_km", "per_day"]),
+  rate: optMoney, rateFoodProvided: optMoney, rateFoodNotProvided: optMoney,
+  dailyLimit: optMoney, monthlyLimit: optMoney, receiptAbove: optMoney,
+  receiptHard: z.boolean().default(false), needsReason: z.boolean().default(false), needsRoute: z.boolean().default(false),
+  taxTreatment: z.enum(["reimbursement", "taxable_allowance"]),
+  active: z.boolean().default(true),
+});

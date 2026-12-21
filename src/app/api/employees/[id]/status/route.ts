@@ -4,6 +4,7 @@ import { handler, body, ok, HttpError } from "@/lib/api";
 import { statusZ } from "@/lib/validate";
 import { dropSession, requireHr } from "@/lib/auth";
 import { audit } from "@/lib/audit";
+import { unitsHeadedBy } from "@/lib/org";
 
 // Mark an employee as left the company (login blocked, history kept) or bring them back
 export const POST = handler(async (req: Request, { params }: { params: Promise<{ id: string }> }) => {
@@ -14,6 +15,8 @@ export const POST = handler(async (req: Request, { params }: { params: Promise<{
   const e = await User.findOne({ _id: id, cid: u.cid, role: "emp" });
   if (!e) throw new HttpError(404, "Employee not found");
   if (d.action === "left") {
+    const heads = await unitsHeadedBy(u.cid, e._id);
+    if (heads.length) throw new HttpError(409, `${e.name} heads ${heads.join(", ")}. Choose a new head on the Organisation screen first.`);
     e.exited = true;
     e.lwd = d.lwd || new Date().toISOString().slice(0, 10);
   } else {

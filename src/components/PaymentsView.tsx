@@ -53,7 +53,9 @@ export default function PaymentsView() {
         {(data?.batches ?? []).map((b: Any) => (
           <div key={b._id} className="flex flex-wrap items-center gap-3 border-b border-slate-100 px-5 py-3 last:border-0">
             <div className="flex-1"><p className="text-sm font-medium text-slate-900">Batch #{b.no} <span className="font-normal text-slate-500">{b.items.length} item(s), {inr(b.total)}</span></p><p className="text-xs text-slate-500">Created by {b.bn} on {fmtDate(String(b.at).slice(0, 10))}</p></div>
-            {b.st === "paid" ? <Badge tone="blue">Paid {fmtDate(b.on)} | {b.ref}</Badge> : (
+            {b.st === "paid" ? <Badge tone="blue">Paid {fmtDate(b.on)} | {b.ref}{b.pbn ? ` | by ${b.pbn}` : ""}</Badge> : String(b.by) === data?.me ? (
+              <span className="text-xs text-slate-500">Someone else marks this paid: you made the batch.</span>
+            ) : (
               <div className="flex items-end gap-2">
                 <div className="w-48"><Input label="Bank reference" value={ref[b._id] ?? ""} onChange={(e) => setRef({ ...ref, [b._id]: e.target.value })} /></div>
                 <Btn disabled={busy || (ref[b._id] ?? "").length < 3} onClick={() => paid(b._id)}>Mark paid</Btn>

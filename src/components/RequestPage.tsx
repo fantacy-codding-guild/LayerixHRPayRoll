@@ -18,12 +18,12 @@ export function StatusBadge({ r }: { r: Any }) {
 
 export function Steps({ r }: { r: Any }) {
   if (r.ty === "help") return null;
-  const who = { mgr: "Manager", hr: "HR" } as Record<string, string>;
+  const who: Record<string, string> = { mgr: "Manager", hr: "HR", line_manager: "Manager", team_lead: "Team lead", dept_manager: "Dept manager", branch_manager: "Branch manager", main_manager: "Main branch manager", finance: "Finance", role: "Approver" };
   return (
     <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-500">
       {r.steps.map((s: Any, i: number) => (
         <span key={i} className={s.st === "approved" ? "text-emerald-700" : s.st === "rejected" ? "text-red-700" : ""}>
-          {who[s.r]}: {s.st === "pending" ? "waiting" : `${s.st}${s.bn ? ` by ${s.bn}` : ""}`}{s.nt ? ` ("${s.nt}")` : ""}
+          {who[s.r] ?? "Approver"}{s.un ? ` (${s.un})` : ""}: {s.st === "pending" ? (s.esc ? "waiting, overdue" : "waiting") : `${s.st}${s.bn ? ` by ${s.bn}` : ""}${s.oboN ? ` for ${s.oboN}` : ""}`}{s.nt ? ` ("${s.nt}")` : ""}
         </span>
       ))}
       {r.pay?.ref && <span className="text-brand-700">Paid {fmtDate(r.pay.on)}, ref {r.pay.ref}</span>}
@@ -34,6 +34,7 @@ export function Steps({ r }: { r: Any }) {
 export function describe(r: Any): { title: string; lines: string[] } {
   const d = r.d || {};
   if (r.ty === "leave") return { title: `${d.c}: ${fmtDate(d.from)}${d.to !== d.from ? ` to ${fmtDate(d.to)}` : d.half ? ` (${d.half === "am" ? "first" : "second"} half)` : ""}`, lines: [`${d.days} day(s)`, d.why].filter(Boolean) };
+  if (r.ty === "exp") return { title: `Expense claim: ${inr(d.amt)}${r.st !== "pending" && d.apAmt != null && d.apAmt !== d.amt ? ` (approved ${inr(d.apAmt)})` : ""}`, lines: [`${d.lines?.length ?? 0} line(s), ${fmtDate(d.from)} to ${fmtDate(d.to)}`, d.title].filter(Boolean) };
   if (r.ty === "reimb") return { title: `${d.cat}: ${inr(d.amt)}`, lines: [`Bill date ${fmtDate(d.date)}`, d.billNo && `Bill no. ${d.billNo}`, d.note].filter(Boolean) };
   if (r.ty === "loan") return { title: `${d.kind === "advance" ? "Salary advance" : "Loan"}: ${inr(d.amt)}`, lines: [`${d.months} month(s), EMI ${inr(d.emi)}`, d.start && `EMI starts ${d.start}`, d.why].filter(Boolean) };
   return { title: d.sub, lines: [d.cat] };

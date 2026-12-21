@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { Company, Payslip, User } from "@/lib/models";
 import { handler, body, ok, HttpError } from "@/lib/api";
 import { bulkZ } from "@/lib/validate";
-import { requireHr } from "@/lib/auth";
+import { requireHr, requireMfa } from "@/lib/auth";
 import { isLocked } from "@/lib/workflow";
 import { audit } from "@/lib/audit";
 import { layout, mailOn, sendBatch } from "@/lib/mail";
@@ -12,6 +12,7 @@ import { monthName } from "@/lib/fmt";
 export const POST = handler(async (req: Request) => {
   const u = await requireHr();
   const { m, ...set } = await body(req, bulkZ);
+  if (set.paid !== undefined) requireMfa(u); // marking salary credited releases money
   await db();
   const co = await Company.findById(u.cid).select("lockedMonths");
   if (isLocked(co, m) && set.pub !== undefined) throw new HttpError(423, `${m} is locked. Unlock it to change publishing.`);

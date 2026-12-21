@@ -9,7 +9,7 @@ import { audit } from "@/lib/audit";
 export const GET = handler(async () => {
   const u = await requireHrAdmin();
   await db();
-  const users = await User.find({ cid: u.cid, role: { $in: ["hr", "md"] } }).select(SAFE + " -photo").sort({ name: 1 });
+  const users = await User.find({ cid: u.cid, role: { $in: ["hr", "md"] }, deletedAt: { $exists: false } }).select(SAFE + " -photo").sort({ name: 1 });
   return ok({ users, me: String(u._id) });
 });
 

@@ -2,7 +2,7 @@ import { db } from "@/lib/db";
 import { Company, Payslip, User } from "@/lib/models";
 import { handler, body, ok, HttpError } from "@/lib/api";
 import { slipPatchZ } from "@/lib/validate";
-import { requireHr } from "@/lib/auth";
+import { requireHr, requireMfa } from "@/lib/auth";
 import { loadCtx, recalcSlip } from "@/lib/payservice";
 import { isLocked } from "@/lib/workflow";
 import { audit } from "@/lib/audit";
@@ -26,6 +26,7 @@ export const PUT = handler(async (req: Request, { params }: { params: Promise<{ 
   if (s.pub && willPub && (changed || recalc || sync)) throw new HttpError(400, "Unpublish this payslip before changing amounts");
   if (locked && (changed || recalc || sync || (d.pub !== undefined && d.pub !== s.pub))) throw new HttpError(423, `${s.m} is locked. Unlock it to change amounts or publishing.`);
 
+  if (d.paid !== undefined && !!d.paid !== !!s.paid) requireMfa(u); // marking salary credited releases money
   const wasPub = s.pub;
   Object.assign(s, d);
   if ((s.lop || 0) + (s.cl || 0) + (s.ml || 0) > s.wd) throw new HttpError(400, "Leave + LOP days exceed working days");

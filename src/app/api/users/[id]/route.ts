@@ -4,12 +4,13 @@ import { handler, body, ok, HttpError } from "@/lib/api";
 import { staffPatchZ } from "@/lib/validate";
 import { dropSession, requireHrAdmin } from "@/lib/auth";
 import { audit } from "@/lib/audit";
+import { deleteReason, softDelete } from "@/lib/people";
 
 type Ctx = { params: Promise<{ id: string }> };
 
 async function target(id: string, cid: unknown) {
   await db();
-  const t = await User.findOne({ _id: id, cid, role: { $in: ["hr", "md"] } });
+  const t = await User.findOne({ _id: id, cid, role: { $in: ["hr", "md"] }, deletedAt: { $exists: false } });
   if (!t) throw new HttpError(404, "Account not found");
   return t;
 }
@@ -27,13 +28,13 @@ export const PUT = handler(async (req: Request, { params }: Ctx) => {
   return ok();
 });
 
-export const DELETE = handler(async (_: Request, { params }: Ctx) => {
+// Soft delete: the account can't sign in and leaves the list, but its record (named in audits and approvals) stays.
+export const DELETE = handler(async (req: Request, { params }: Ctx) => {
   const me = await requireHrAdmin();
   const { id } = await params;
+  const reason = await deleteReason(req);
   const t = await target(id, me.cid);
   if (String(t._id) === String(me._id)) throw new HttpError(400, "You can't delete your own account");
-  await t.deleteOne();
-  dropSession(String(t._id));
-  await audit(me, "delete", "admin account", t._id, `Removed ${t.name} (${t.email})`);
+  await softDelete(me, t, reason, "admin account");
   return ok();
 });

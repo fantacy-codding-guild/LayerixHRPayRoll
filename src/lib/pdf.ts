@@ -25,7 +25,7 @@ export async function slipPdf(s: R, e: R, c: R, ytd: R, logoBytes?: Uint8Array |
   const B = await pdf.embedFont(StandardFonts.HelveticaBold);
 
   const L = 24, W = PW - 48, RH = 14;
-  const ink = rgb(0, 0, 0), line = rgb(0.25, 0.25, 0.25), shade = rgb(0.91, 0.94, 0.98), grey = rgb(0.38, 0.38, 0.38);
+  const ink = rgb(0, 0, 0), line = rgb(0.25, 0.25, 0.25), shade = rgb(0.9, 0.953, 0.957), grey = rgb(0.38, 0.38, 0.38);
   let y = PH - 24; // top edge of the next row, moves downward
 
   const fit = (v: unknown, f: PDFFont, size: number, maxW: number) => {

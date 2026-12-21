@@ -12,8 +12,8 @@ export const GET = handler(async (req: Request) => {
   const ty = new URL(req.url).searchParams.get("ty") || undefined;
   await db();
   const rows = await inboxFor(u, ty);
-  const items = (rows as { r: Record<string, unknown> & { toJSON(): object }; e: Record<string, unknown>; act: boolean }[]).map(({ r, e, act }) => ({
-    ...r.toJSON(), canAct: act, who: { id: String(e._id), name: e.name, eid: e.eid, dept: e.dept, branch: e.branch },
+  const items = (rows as { r: Record<string, unknown> & { toJSON(): object }; e: Record<string, unknown>; act: boolean; onBehalfOf?: string }[]).filter((x) => x.e).map(({ r, e, act, onBehalfOf }) => ({
+    ...r.toJSON(), canAct: act, delegated: !!onBehalfOf, who: { id: String(e._id), name: e.name, eid: e.eid, dept: e.dept, branch: e.branch },
   }));
   return ok({ items, actionable: items.filter((i) => i.canAct).length });
 });
@@ -30,8 +30,9 @@ export const POST = handler(async (req: Request) => {
       const r = await Req.findOne({ _id: id, cid: u.cid });
       const e = r && (await User.findById(r.uid));
       if (!r || !e) throw new Error("Request not found");
-      await decide(u, r, e, decision, note, co);
-      await audit(u, decision === "approved" ? "approve" : "reject", r.ty, r._id, `${e.name}: ${decision}${note ? ` (${note.slice(0, 80)})` : ""}`);
+      const out = await decide(u, r, e, decision, note, co);
+      const obo = out.onBehalfOf ? ` on behalf of ${r.steps.find((s: { st: string }) => s.st === "pending")?.un ?? out.onBehalfOf} (delegation)` : "";
+      await audit(u, decision === "approved" ? "approve" : "reject", r.ty, r._id, `${e.name}: ${decision}${obo}${note ? ` (${note.slice(0, 80)})` : ""}`);
       results.push({ id, ok: true });
     } catch (x) { results.push({ id, ok: false, error: (x as Error).message }); }
   }

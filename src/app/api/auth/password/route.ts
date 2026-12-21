@@ -19,7 +19,7 @@ export const POST = handler(async (req: Request) => {
   u.tv = (u.tv ?? 0) + 1;
   await u.save();
   dropSession(String(u._id));
-  await setSession(String(u._id), u.tv);
+  await setSession(String(u._id), u.tv, { mfa: me.mfaOk }); // keeps the two-step status of the session it replaces
   await audit(u, "password", "account", u._id, "Changed own password");
   return ok();
 });

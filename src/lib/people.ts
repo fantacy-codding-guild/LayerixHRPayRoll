@@ -1,0 +1,38 @@
+import { User } from "./models";
+import { HttpError } from "./api";
+import { dropSession, type SessionUser } from "./auth";
+import { unitsHeadedBy } from "./org";
+import { audit } from "./audit";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type A = any;
+
+/** DELETE bodies are optional JSON: `{ reason }`. */
+export async function deleteReason(req: Request) {
+  const j: A = await req.json().catch(() => ({}));
+  const reason = typeof j?.reason === "string" ? j.reason.trim().slice(0, 300) : "";
+  if (reason.length < 3) throw new HttpError(400, "Give a reason for removing this person (kept in the audit log)");
+  return reason;
+}
+
+/**
+ * Soft delete. Nothing is erased: payslips, requests, attendance and the person's record all stay (statutory records).
+ * The person can't sign in, disappears from lists, and their email is freed so it can be used again.
+ */
+export async function softDelete(by: SessionUser, e: A, reason: string, label: string) {
+  if (e.legalHold) throw new HttpError(409, "This record is under legal hold and can't be removed");
+  const heads = await unitsHeadedBy(by.cid, e._id);
+  if (heads.length) throw new HttpError(409, `${e.name} heads ${heads.join(", ")}. Choose a new head first.`);
+  const email = e.email;
+  const done = await User.updateOne({ _id: e._id, cid: by.cid, deletedAt: { $exists: false } }, {
+    $set: { deletedAt: new Date(), deletedBy: by._id, delReason: reason, delEmail: email, email: `deleted.${e._id}@deleted.invalid`, active: false, exited: true },
+    $inc: { tv: 1 }, // signs out every session
+  });
+  if (!done.modifiedCount) throw new HttpError(404, "Not found");
+  await User.updateMany({ cid: by.cid, mgr: e._id }, { $unset: { mgr: 1 } });
+  dropSession(String(e._id));
+  await audit(by, "delete", label, e._id, `Removed ${e.name} (${email}${e.eid ? `, ${e.eid}` : ""}). Records kept. Reason: ${reason}`);
+}
+
+/** Lists leave soft-deleted people out. */
+export const notDeleted = { deletedAt: { $exists: false } };

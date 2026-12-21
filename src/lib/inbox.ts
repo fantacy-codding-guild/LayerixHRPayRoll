@@ -1,27 +1,52 @@
 import { Company, Req, User } from "./models";
-import { teamFilter } from "./scope";
-import { canAct } from "./workflow";
+import { isManagerOf, teamFilter } from "./scope";
+import { holdsRole } from "./permissions";
+import { targetOf } from "./org";
+import { actCtx, canActOn } from "./workflow";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type A = any;
 
 /** Requests a person can see in their inbox. canAct tells whether the decision buttons apply. */
 export async function inboxFor(u: A, ty?: string) {
+  if (u.role === "md") return [];
   const co = await Company.findById(u.cid).select("mail");
-  const esc = co?.mail?.escalateDays ?? 3;
+  const esc: number = co?.mail?.escalateDays ?? 3;
+  const ctx = await actCtx(u);
   let reqs: A[] = [];
+  const typeF = ty && ty !== "help" ? ty : { $ne: "help" };
   if (u.role === "hr") {
     const f: A = { cid: u.cid, $or: [{ st: "pending" }, { ty: "help", st: { $in: ["open", "answered"] } }] };
     if (ty) f.ty = ty;
     reqs = await Req.find(f).sort({ createdAt: 1 }).limit(500);
-  } else if (u.role === "emp") {
-    const ids = (await User.find(teamFilter(u)).select("_id").lean()).map((x: A) => x._id);
-    if (!ids.length) return [];
-    reqs = await Req.find({ cid: u.cid, uid: { $in: ids }, st: "pending", ty: ty && ty !== "help" ? ty : { $ne: "help" } }).sort({ createdAt: 1 }).limit(500);
-  } else return [];
-  const emps = new Map((await User.find({ _id: { $in: reqs.map((r) => r.uid) } }).select("name eid dept branch mgr email").lean()).map((e: A) => [String(e._id), e]));
+  } else {
+    // pending requests where: the current approver was snapshotted as me or someone I'm delegated for,
+    // a group step names a role I hold, or (old-style) the requester is in my team
+    const me = [u._id, ...[...new Set(ctx.delegations.map((d) => d.fromUid))]];
+    const roles = [...new Set(ctx.actor.grants.map((g) => g.role))];
+    const team = u.role === "emp" ? (await User.find(teamFilter(u)).select("_id").lean()).map((x: A) => x._id) : [];
+    reqs = await Req.find({
+      cid: u.cid, st: "pending", ty: typeF,
+      $or: [
+        { steps: { $elemMatch: { st: "pending", uid: { $in: me } } } },
+        { steps: { $elemMatch: { st: "pending", role: { $in: roles } } } },
+        ...(team.length ? [{ uid: { $in: team } }] : []),
+      ],
+    }).sort({ createdAt: 1 }).limit(500);
+  }
+  const emps = new Map((await User.find({ _id: { $in: reqs.map((r) => r.uid) } }).select("name eid dept branch mgr email branchId deptId teamId").lean()).map((e: A) => [String(e._id), e]));
+  const mine = new Set([String(u._id), ...ctx.delegations.map((d) => d.fromUid)]);
   return reqs.map((r) => {
     const e = emps.get(String(r.uid));
-    return { r, e, act: !!e && canAct(u, r, e, esc) };
+    const c = e ? canActOn(u, r, e, ctx, esc) : { ok: false };
+    return { r, e, act: c.ok, onBehalfOf: c.onBehalfOf };
+  }).filter(({ r, e, act }) => {
+    // HR's query is already company-wide by design; others only see requests they are entitled to
+    if (u.role === "hr" || act) return true;
+    if (!e) return false;
+    const pending = r.steps.filter((s: A) => s.st === "pending");
+    if (pending.some((s: A) => s.uid && mine.has(String(s.uid)))) return true;           // named approver of a later step
+    if (pending.some((s: A) => s.role && holdsRole(ctx.actor, s.role, targetOf(e)))) return true; // role held at a scope covering the requester
+    return isManagerOf(u, e);                                                          // old-style manager
   });
 }

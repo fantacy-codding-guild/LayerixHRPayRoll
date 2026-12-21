@@ -11,20 +11,53 @@ export default function Login() {
   const [email, setEmail] = useState("");
   const [pw, setPw] = useState("");
   const [err, setErr] = useState("");
+  const [ticket, setTicket] = useState(""); // set after a correct password on a two-step account
+  const [code, setCode] = useState("");
   const { run, busy } = useSubmit();
+
+  const enter = async (role: string) => {
+    r.replace(role === "emp" ? "/me" : "/hr");
+    r.refresh();
+    await new Promise((res) => setTimeout(res, 1500)); // keep the button locked while the page changes
+  };
 
   const go = (e: FormEvent) => {
     e.preventDefault();
     return run(async () => {
       setErr("");
       try {
-        const j = await api<{ role: string }>("/api/auth/login", "POST", { email, password: pw });
-        r.replace(j.role === "emp" ? "/me" : "/hr");
-        r.refresh();
-        await new Promise((res) => setTimeout(res, 1500)); // keep the button locked while the page changes
+        const j = await api<{ role?: string; mfa?: boolean; ticket?: string }>("/api/auth/login", "POST", { email, password: pw });
+        if (j.mfa && j.ticket) { setTicket(j.ticket); setPw(""); return; }
+        await enter(j.role ?? "emp");
       } catch (x) { setErr((x as Error).message); }
     });
   };
+
+  const verify = (e: FormEvent) => {
+    e.preventDefault();
+    return run(async () => {
+      setErr("");
+      try {
+        const j = await api<{ role: string }>("/api/auth/mfa", "POST", { ticket, code });
+        await enter(j.role);
+      } catch (x) {
+        const m = (x as Error).message;
+        if (/timed out/i.test(m)) { setTicket(""); setCode(""); }
+        setErr(m);
+      }
+    });
+  };
+
+  if (ticket) return (
+    <AuthShell title="Two-step login" subtitle="Open your authenticator app and enter the 6-digit code for Layerix Payroll.">
+      <Msg err={err} />
+      <form onSubmit={verify} className="space-y-4">
+        <Input label="Code" required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={20} value={code} onChange={(e) => setCode(e.target.value)} hint="Lost your phone? Enter one of your recovery codes instead." />
+        <Btn disabled={busy} className="w-full">{busy ? "Checking..." : "Sign in"}</Btn>
+      </form>
+      <button type="button" onClick={() => { setTicket(""); setCode(""); setErr(""); }} className="mt-4 w-full text-center text-sm text-slate-500 hover:text-slate-700">Back</button>
+    </AuthShell>
+  );
 
   return (
     <AuthShell title="Sign in" subtitle="Use the email your HR team registered for you.">

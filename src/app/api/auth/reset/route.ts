@@ -30,6 +30,8 @@ export const POST = handler(async (req: Request) => {
   u.otp = undefined; u.otpExp = undefined; u.otpTries = 0; u.fails = 0; u.lockTo = undefined;
   await u.save();
   dropSession(String(u._id));
+  // an email code proves the inbox, not the phone: with two-step login on, sign in again (password + app code)
+  if (u.mfa?.on) return ok({ role: u.role, signIn: true });
   await setSession(String(u._id), u.tv);
   return ok({ role: u.role });
 });

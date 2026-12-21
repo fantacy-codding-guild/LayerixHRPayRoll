@@ -3,7 +3,7 @@ import { db } from "@/lib/db";
 import { Company, Payslip, User } from "@/lib/models";
 import { handler, body, ok, HttpError } from "@/lib/api";
 import { monthZ } from "@/lib/validate";
-import { requireHr } from "@/lib/auth";
+import { requireHr, requireMfa } from "@/lib/auth";
 import { bool, normDate, num, str } from "@/lib/import";
 import { compute, daysInMonth, nextMonthDate, payrollFilter } from "@/lib/payroll";
 import { assertUnlocked } from "@/lib/workflow";
@@ -23,6 +23,7 @@ const AMT = ["wd", "lop", "cl", "ml", "adv", "ptax"] as const;
 export const POST = handler(async (req: Request) => {
   const u = await requireHr();
   const { m, dryRun, rows } = await body(req, bodyZ);
+  if (!dryRun && rows.some((r) => bool(str(r, "paid")) !== undefined)) requireMfa(u); // the credited column releases money
   await db();
   const co = await Company.findById(u.cid);
   if (!co) throw new HttpError(404, "Company not found");

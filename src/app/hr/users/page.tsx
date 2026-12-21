@@ -36,10 +36,17 @@ export default function Users() {
     setErr(""); setOk("");
     try { await api(`/api/users/${u._id}`, "PUT", { role }); await load(); } catch (x) { setErr((x as Error).message); }
   }
-  async function remove(u: Any) {
-    if (!confirm(`Remove ${u.name} (${u.email})? They will lose access immediately.`)) return;
+  async function resetMfa(u: Any) {
+    const reason = prompt(`Turn off two-step login for ${u.name}? Only do this if they lost their phone and recovery codes. They will be signed out and can set it up again.\n\nReason (kept in the audit log):`);
+    if (reason === null) return;
     setErr(""); setOk("");
-    try { await api(`/api/users/${u._id}`, "DELETE"); await load(); } catch (x) { setErr((x as Error).message); }
+    try { await api("/api/auth/mfa/reset", "POST", { uid: u._id, reason }); setOk(`Two-step login turned off for ${u.name}.`); await load(); } catch (x) { setErr((x as Error).message); }
+  }
+  async function remove(u: Any) {
+    const reason = prompt(`Remove ${u.name} (${u.email})? They lose access immediately; their record and history are kept.\n\nReason (kept in the audit log):`);
+    if (reason === null) return;
+    setErr(""); setOk("");
+    try { await api(`/api/users/${u._id}`, "DELETE", { reason }); await load(); } catch (x) { setErr((x as Error).message); }
   }
 
   return (
@@ -64,8 +71,11 @@ export default function Users() {
                       <option value="md">{roleLabel.md}</option>
                     </select>
                   </td>
-                  <td><Badge tone={u.active ? "green" : "amber"}>{u.active ? "Active" : "Invited"}</Badge></td>
-                  <td className="px-5 text-right">{u._id !== me && <button onClick={() => remove(u)} className="text-sm font-medium text-red-600 hover:text-red-700">Remove</button>}</td>
+                  <td><Badge tone={u.active ? "green" : "amber"}>{u.active ? "Active" : "Invited"}</Badge>{u.mfa?.on && <span className="ml-1"><Badge tone="sapphire">Two-step</Badge></span>}</td>
+                  <td className="space-x-3 px-5 text-right">
+                    {u._id !== me && u.mfa?.on && <button onClick={() => resetMfa(u)} className="text-sm font-medium text-slate-600 hover:text-slate-800">Reset two-step</button>}
+                    {u._id !== me && <button onClick={() => remove(u)} className="text-sm font-medium text-red-600 hover:text-red-700">Remove</button>}
+                  </td>
                 </tr>
               ))}
             </tbody>

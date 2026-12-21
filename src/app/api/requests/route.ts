@@ -11,7 +11,7 @@ import { audit } from "@/lib/audit";
 export const GET = handler(async (req: Request) => {
   const u = await requireUser("emp");
   const ty = new URL(req.url).searchParams.get("ty") || "";
-  if (!["leave", "reimb", "loan", "help"].includes(ty)) throw new HttpError(400, "Unknown type");
+  if (!["leave", "reimb", "loan", "help", "exp"].includes(ty)) throw new HttpError(400, "Unknown type");
   await db();
   const items = await Req.find({ uid: u._id, ty }).sort({ createdAt: -1 }).limit(100).lean();
   const extra: Record<string, unknown> = {};
