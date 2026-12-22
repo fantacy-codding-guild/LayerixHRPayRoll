@@ -1,6 +1,6 @@
 # Mayura HR & Payroll: guide for coding agents
 
-Product name: **Mayura** (the repository keeps its old name; the internal storage id `layerix` and default folder
+Product name: **Mayura** (repository and folder `MayuraHR`; the Android app is the separate `MayuraMobile`. The internal storage id `layerix` and default folder
 "Layerix" stay for existing data). Multi-company HR, payroll, attendance, expenses and payments for Indian companies. Next.js 16 App Router + MongoDB
 (Mongoose 9), Tailwind v4 with the peacock palette. Current release: see `package.json` version and the `vX.Y.0` git tags.
 Plan and status of every phase: `docs/planning/master-plan-and-status.md`. Setup, env variables and operations: `README.md`.
