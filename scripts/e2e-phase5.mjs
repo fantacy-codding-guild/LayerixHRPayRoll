@@ -36,6 +36,8 @@ const pw = await hashPw(PW);
 const cid = new ObjectId();
 const B = { blr: { _id: new ObjectId(), cid, name: "Bengaluru", state: "Karnataka", active: true }, ggn: { _id: new ObjectId(), cid, name: "Gurugram", state: "Haryana", active: true } };
 const S30 = { basic: 20000, hra: 8000, ta: 1600, sp: 400, pf: true, esic: false }; // Rs 30,000 a month
+// PF wages this month: the Rs 20,000 basic, capped at Rs 15,000 until the ceiling rose to Rs 25,000 (October 2026 on)
+const PFW = M >= "2026-10" ? 20000 : 15000, PF12 = PFW * 0.12, EPFO = PFW * 0.005;
 let n = 0;
 const mk = (name, o = {}) => ({ _id: new ObjectId(), cid, email: `${name.toLowerCase().replace(/\W/g, "")}@e2e.test`, name, role: "emp", active: true, exited: false, tv: 0, pw, fails: 0,
   doj: "2025-01-01", uan: String(100000000000 + ++n), branchId: B.blr._id, branch: B.blr.name, ...o });
@@ -141,7 +143,7 @@ try {
   console.log("\n[5] Monthly payslip: EPFO charges, LWF, revision arrears, F&F");
   const [ka] = await slipsOf(P.ka);
   const lwfMonth = Number(M.slice(5, 7)) === 12; // Karnataka LWF is due in December only
-  check("EPFO admin 0.5% and EDLI 0.5% of PF wages (Rs 75 each)", ka?.adm === 75 && ka?.edli === 75, `${ka?.adm} ${ka?.edli}`);
+  check(`EPFO admin 0.5% and EDLI 0.5% of PF wages (Rs ${EPFO} each)`, ka?.adm === EPFO && ka?.edli === EPFO, `${ka?.adm} ${ka?.edli}`);
   check(lwfMonth ? "Karnataka LWF Rs 50 / Rs 100 in December" : "no Karnataka LWF outside December", lwfMonth ? ka?.lwfE === 50 && ka?.lwfR === 100 : !ka?.lwfE, `${ka?.lwfE} ${ka?.lwfR}`);
   const [rv] = await slipsOf(P.rev);
   check("the revised salary is paid this month with the arrears line", rv?.basic === 22000 && rv?.adj?.some((a) => a.src?.startsWith("rev:") && a.a === 2000), JSON.stringify(rv?.adj));
@@ -153,19 +155,19 @@ try {
   const se = await slipsOf(P.semi);
   check("twice a month: two payslips, 1st-15th and 16th-end", se.length === 2 && se[0].ps === `${M}-01` && se[0].pe === `${M}-15` && se[1].ps === `${M}-16` && se[1].pe === `${M}-${days(M)}`,
     se.map((s) => `${s.ps}..${s.pe}`).join(" "));
-  check("PF is capped on the month: Rs 1,800 in all, no more than a monthly payslip", sum(se, "pfE") === 1800 && se[1].pfE < se[0].pfE, se.map((s) => s.pfE).join("+"));
+  check(`PF is capped on the month: Rs ${PF12} in all, no more than a monthly payslip`, sum(se, "pfE") === PF12 && (PFW === 20000 || se[1].pfE < se[0].pfE), se.map((s) => s.pfE).join("+"));
   check("the month's gross adds up to the monthly salary (to the rupee)", Math.abs(sum(se, "gross") - 30000) <= 1, `${sum(se, "gross")}`);
   check("monthly items (LWF) go on the last period only", !se[0].lwfE && (lwfMonth ? se[1].lwfE === 50 : !se[1].lwfE), se.map((s) => s.lwfE).join(","));
   check("each period has its own pay date (two days after it ends)", se[0].payDate > se[0].pe && se[0].payDate < se[1].payDate, se.map((s) => s.payDate).join(" "));
   const wk = await slipsOf(P.wk);
   check("weekly: one payslip a week, the month's days all covered once", wk.length >= 4 && sum(wk.map((s) => ({ d: Number(s.pe.slice(8)) - Number(s.ps.slice(8)) + 1 })), "d") === days(M),
     wk.map((s) => `${s.ps.slice(8)}-${s.pe.slice(8)}`).join(" "));
-  check("weekly: PF Rs 1,800 for the month", Math.abs(sum(wk, "pfE") - 1800) <= 1, wk.map((s) => s.pfE).join("+"));
+  check(`weekly: PF Rs ${PF12} for the month`, Math.abs(sum(wk, "pfE") - PF12) <= 1, wk.map((s) => s.pfE).join("+"));
   check("Haryana LWF (0.2%, max Rs 31, employer twice) on the month's gross, last week only", wk.at(-1).lwfE === 31 && wk.at(-1).lwfR === 62 && !sum(wk.slice(0, -1), "lwfE"),
     wk.map((s) => `${s.lwfE ?? 0}/${s.lwfR ?? 0}`).join(" "));
   r = await call("hrA", "POST", "/api/payroll/sync", { m: M });
   const se2 = await slipsOf(P.semi);
-  check("re-syncing keeps the month's PF at Rs 1,800", r.status === 200 && sum(se2, "pfE") === 1800, `${r.status} ${se2.map((s) => s.pfE).join("+")}`);
+  check(`re-syncing keeps the month's PF at Rs ${PF12}`, r.status === 200 && sum(se2, "pfE") === PF12, `${r.status} ${se2.map((s) => s.pfE).join("+")}`);
   r = await call("hrA", "GET", `/api/payroll?m=${M}`);
   check("the payroll list shows every pay period", r.status === 200 && r.j.slips?.length === 1 + 2 + wk.length + 1 + 1, `${r.j.slips?.length}`);
   r = await call("hrA", "GET", `/api/slips/${se[0]._id}/pdf`);
@@ -176,7 +178,7 @@ try {
   const semiRow = r.j.rows?.find((x) => x[0] === P.semi.uan);
   check("PF report: one row per member (pay periods merged)", r.status === 200 && r.j.rows?.filter((x) => x[0] === P.semi.uan).length === 1 && r.j.rows?.filter((x) => x[0] === P.wk.uan).length === 1,
     `${r.status} ${r.j.rows?.length}`);
-  check("PF report: the merged row shows EPF wages Rs 15,000 and Rs 1,800", semiRow?.[3] === 15000 && semiRow?.[6] === 1800, JSON.stringify(semiRow));
+  check(`PF report: the merged row shows EPF wages Rs ${PFW} and Rs ${PF12}`, semiRow?.[3] === PFW && semiRow?.[6] === PF12, JSON.stringify(semiRow));
   r = await call("hrA", "GET", `/api/reports?type=register&m=${M}`);
   check("payroll register: one row per person", r.status === 200 && r.j.rows?.length === 5, `${r.j.rows?.length}`);
   for (const t of ["lwf", "bonus", "gratuity", "tds24q"]) {

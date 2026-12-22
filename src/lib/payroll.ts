@@ -1,5 +1,5 @@
 import { addMonths, dayOfWeek, monthDays, monthsBetween } from "./dates.ts";
-import { esiRates, overtimePay, pfRates } from "./statrates.ts";
+import { codeWages, esiRates, overtimePay, pfRates } from "./statrates.ts";
 
 export type Struct = { basic?: number; hra?: number; ta?: number; sp?: number; pf?: boolean; esic?: boolean };
 export type Ex = { n: string; t: "e" | "d"; a: number };
@@ -10,14 +10,17 @@ export type CalcIn = {
   lwfE?: number; lwfR?: number; // Labour Welfare Fund, employee / employer
   esiCont?: boolean;   // covered by ESIC at the start of this contribution period: stays covered to its end
   otHrs?: number;      // overtime hours, paid at twice the ordinary rate
-  pfUsed?: number;     // pay periods: PF wages already counted earlier this month (the Rs 15,000 ceiling is per month)
+  spWage?: boolean;    // the company counts special allowance as PF wages (company.pfSp)
+  pfUsed?: number;     // pay periods: PF wages already counted earlier this month (the wage ceiling is per month)
   esiMonthGross?: number; // pay periods: the month's gross, for the ESIC eligibility limit
 };
 
 /**
  * Indian payroll maths (whole rupees).
  * - Payable days = working days - LOP (casual/medical leave are paid)
- * - PF: employee 12% of PF wage (basic, capped at Rs 15,000 if company.pfCeiling); employer 12% (EPF 3.67% + EPS 8.33%)
+ * - PF: employee 12% of PF wages, capped at the wage ceiling if company.pfCeiling (Rs 15,000; Rs 25,000 from 17 Sep 2026);
+ *   employer 12% (EPF 3.67% + EPS 8.33%). PF wages: basic before the Code on Social Security; from Dec 2025 at least half
+ *   of basic + HRA + travel + special (statrates.codeWages)
  * - Admin charges = adminPct % (default 1%) of earned basic; or, with EPFO charges on, admin 0.50% + EDLI 0.50% of PF wages
  * - ESIC (only if flagged and gross <= Rs 21,000, or covered at the start of the contribution period): employee 0.75%,
  *   employer 3.25%, rounded up. Rates come from lib/statrates.ts by month.
@@ -37,7 +40,8 @@ export function compute(s: Struct, o: CalcIn) {
   // overtime: on the full monthly rate, not pro-rated
   const otAmt = o.otHrs ? overtimePay((s.basic || 0) + (s.hra || 0) + (s.ta || 0) + (s.sp || 0), o.otHrs) : 0;
   const gross = basic + hra + ta + sp + exE + otAmt;
-  const pfWage = s.pf === false ? 0 : o.ceiling ? Math.max(0, Math.min(basic, pr.wageCeiling - (o.pfUsed || 0))) : basic;
+  const wages = codeWages({ basic, hra, ta, sp }, m, o.spWage); // on the earned (pro-rated) amounts
+  const pfWage = s.pf === false ? 0 : o.ceiling ? Math.max(0, Math.min(wages, pr.wageCeiling - (o.pfUsed || 0))) : wages;
   const pfE = Math.round((pfWage * pr.pf) / 100);
   const pfR = pfE;
   const adm = o.epfo ? Math.round((pfWage * pr.admin) / 100) : Math.round((basic * (o.adminPct ?? 1)) / 100);

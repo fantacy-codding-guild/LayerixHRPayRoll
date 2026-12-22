@@ -3,7 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { compute } from "../src/lib/payroll.ts";
-import { gratuity, lwfFor, overtimePay, serviceYears, statutoryBonus } from "../src/lib/statrates.ts";
+import { codeWages, gratuity, lwfFor, overtimePay, pfRates, serviceYears, statutoryBonus } from "../src/lib/statrates.ts";
 import { mergeMonth, periodLabel, periodsOf } from "../src/lib/periods.ts";
 
 const S30 = { basic: 20000, hra: 8000, ta: 1600, sp: 400, pf: true, esic: false }; // Rs 30,000 a month
@@ -99,4 +99,53 @@ test("LWF: only in the state's months; slabs; Haryana 0.2% capped with employer 
   assert.deepEqual(pick(lwfFor({ state: "Haryana", m: "2026-05", gross: 10000 }), ["emp", "er"]), { emp: 20, er: 40 });
   assert.ok(lwfFor({ state: "Delhi", m: "2026-06", gross: 30000 }).warn);
   assert.equal(lwfFor({ state: "", m: "2026-06", gross: 30000 }).emp, 0);
+});
+
+// ---- Code on Social Security wages (s.2(88), from Dec 2025) and the Rs 25,000 PF ceiling (S.O. 5109(E), 17 Sep 2026) ----
+const S40 = { basic: 12000, hra: 16000, ta: 12000, sp: 0, pf: true, esic: false }; // Rs 40,000, low basic
+
+test("Code wages: allowances above half the pay are added back to basic (Rs 40,000 with Rs 12,000 basic)", () => {
+  const c = compute(S40, { m: "2026-10", wd: 31, lop: 0, ceiling: true });
+  assert.deepEqual(pick(c, K), { pd: 31, basic: 12000, gross: 40000, pfW: 20000, pfE: 2400, pfR: 2400, adm: 120, edli: 0, esiE: 0, esiR: 0,
+    lwfE: 0, lwfR: 0, otAmt: 0, net: 37600, ctc: 42520 });
+  // before the Code: PF on basic only
+  assert.deepEqual(pick(compute(S40, { m: "2025-06", wd: 30, lop: 0, ceiling: true }), ["pfW", "pfE", "pfR", "net"]), { pfW: 12000, pfE: 1440, pfR: 1440, net: 38560 });
+  // basic already half or more: nothing added
+  assert.equal(compute({ ...S40, basic: 20000, hra: 8000, ta: 12000 }, { m: "2026-10", wd: 31, lop: 0, ceiling: false }).pfW, 20000);
+});
+
+test("Code wages follow the earned (pro-rated) amounts: 3 days LOP", () => {
+  const c = compute(S40, { m: "2026-11", wd: 30, lop: 3, ceiling: true });
+  assert.deepEqual(pick(c, ["basic", "gross", "pfW", "pfE", "net"]), { basic: 10800, gross: 36000, pfW: 18000, pfE: 2160, net: 33840 });
+});
+
+test("PF ceiling: Rs 15,000 to August 2026, split in September, Rs 25,000 from October", () => {
+  const S = { basic: 30000, hra: 10000, ta: 0, sp: 0, pf: true, esic: false };
+  const at = (m, extra = {}) => pick(compute(S, { m, wd: 30, lop: 0, ceiling: true, ...extra }), ["pfW", "pfE", "pfR", "adm", "edli"]);
+  assert.deepEqual(at("2026-08"), { pfW: 15000, pfE: 1800, pfR: 1800, adm: 300, edli: 0 });
+  assert.deepEqual(at("2026-09"), { pfW: 19667, pfE: 2360, pfR: 2360, adm: 300, edli: 0 });   // 16 days at 15,000 + 14 days at 25,000
+  assert.deepEqual(at("2026-10"), { pfW: 25000, pfE: 3000, pfR: 3000, adm: 300, edli: 0 });
+  assert.deepEqual(at("2026-10", { epfo: true }), { pfW: 25000, pfE: 3000, pfR: 3000, adm: 125, edli: 125 });
+  assert.equal(compute(S, { m: "2026-10", wd: 31, lop: 0, ceiling: false }).pfE, 3600);       // no ceiling: 12% of Rs 30,000
+  assert.deepEqual([pfRates("2026-09").wageCeiling, pfRates("2026-09").edliCeiling, pfRates("2026-10").wageCeiling, pfRates("2026-08").wageCeiling], [19667, 19667, 25000, 15000]);
+});
+
+test("pay periods: the Rs 25,000 ceiling is shared across the month's periods", () => {
+  const c = compute({ basic: 20000, hra: 0, ta: 0, sp: 0, pf: true }, { m: "2026-11", wd: 15, lop: 0, ceiling: true, pfUsed: 20000 });
+  assert.deepEqual(pick(c, ["pfW", "pfE"]), { pfW: 5000, pfE: 600 });
+});
+
+test("special allowance as wages: company setting pfSp", () => {
+  const S = { basic: 10000, hra: 4000, ta: 1000, sp: 15000, pf: true, esic: false }; // Rs 30,000
+  assert.deepEqual(pick(compute(S, { m: "2026-10", wd: 31, lop: 0, ceiling: true }), ["pfW", "pfE"]), { pfW: 15000, pfE: 1800 }); // half of pay
+  assert.deepEqual(pick(compute(S, { m: "2026-10", wd: 31, lop: 0, ceiling: true, spWage: true }), ["pfW", "pfE"]), { pfW: 25000, pfE: 3000 });
+  assert.equal(codeWages(S, "2025-06", true), 25000);  // before the Code the setting still counts special allowance
+  assert.equal(codeWages(S, "2025-06"), 10000);
+});
+
+test("gratuity on Code wages: Rs 20,000 instead of Rs 12,000 basic, 5 years", () => {
+  const w = codeWages(S40, "2026-01");
+  assert.equal(w, 20000);
+  assert.equal(gratuity(w, "2021-01-01", "2026-01-01").amt, 57692);     // 15/26 x 20,000 x 5
+  assert.equal(gratuity(12000, "2021-01-01", "2026-01-01").amt, 34615); // the old figure, on basic
 });

@@ -40,7 +40,12 @@ your domain (about ₹1,000 a year). **Switch the database to a paid tier before
 ## 3. Sign-offs from people outside the code
 
 - [ ] **CA or labour-law consultant** confirms:
-  - PF and EPS ceilings;
+  - PF and EPS ceilings: Rs 25,000 from 17 September 2026 (S.O. 5109(E)). The app splits September 2026 by days,
+    so the ceiling for that month is Rs 19,667. Confirm the split, or whether October is the first month at Rs 25,000;
+  - "wages" under the Code on Social Security, s.2(88). The app uses at least half of basic + HRA + travel + special
+    for PF and gratuity from December 2025. Confirm that start month (or 1 July 2026, the EPF Scheme 2026), and
+    **whether special allowance counts fully as wages**. The company setting "Special allowance counts as PF and
+    gratuity wages" is off by default;
   - ESIC rates and the half-year rule;
   - professional tax slabs for each state you serve (one slab in your guide, Tamil Nadu example D, is wrong);
   - **LWF rates**, which no guide confirmed;

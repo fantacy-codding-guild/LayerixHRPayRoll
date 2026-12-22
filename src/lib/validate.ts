@@ -47,6 +47,7 @@ export const companyZ = z.object({
   salaryDay: z.coerce.number().int().min(1).max(31).default(5),
   pfDay: z.coerce.number().int().min(1).max(31).default(15),
   pfCeiling: z.boolean().default(true),
+  pfSp: z.boolean().default(false),
   adminPct: z.coerce.number().min(0).max(5).default(1),
   bandLow: z.coerce.number().min(0).max(100000000).default(25000),
   bandHigh: z.coerce.number().min(0).max(100000000).default(60000),

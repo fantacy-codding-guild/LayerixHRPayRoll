@@ -22,7 +22,8 @@ const companySchema = new Schema(
     salaryDay: { type: Number, default: 5 }, // salary credited on this day of NEXT month
     dualAbove: { type: Number, default: 0 }, // a payment batch above this total needs two different people to release it (0 = off)
     pfDay: { type: Number, default: 15 },    // PF due on this day of NEXT month
-    pfCeiling: { type: Boolean, default: true }, // PF on max Rs 15,000 wage
+    pfCeiling: { type: Boolean, default: true }, // PF wages capped at the statutory ceiling (lib/statrates.ts: Rs 15,000; Rs 25,000 from 17 Sep 2026)
+    pfSp: { type: Boolean, default: false },     // special allowance counts as PF / gratuity wages (CA-CONFIRM)
     adminPct: { type: Number, default: 1 },      // admin charges = this % of basic salary
     epfo: { type: Boolean, default: false },     // EPFO charges: admin 0.50% + EDLI 0.50% of PF wages (instead of adminPct)
     // Phase 7.8 / 7.9: platform suspension, and a requested deletion (purged at `due` unless cancelled)

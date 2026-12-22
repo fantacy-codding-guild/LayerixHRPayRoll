@@ -3,7 +3,7 @@ import { Challan, Company, Payslip, Req, User } from "./models";
 import { fyStartMonth } from "./dates";
 import { loanOutstanding } from "./payroll";
 import { annualTax } from "./tds";
-import { gratuityRates, serviceYears, statutoryBonus } from "./statrates";
+import { gratuityRates, pfRates, serviceYears, statutoryBonus } from "./statrates";
 import { daysInMonth } from "./payroll";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -48,8 +48,10 @@ export async function buildReport(type: string, m: string, cid: unknown): Promis
     for (const { s, e } of list) {
       if (!(s.pfE > 0)) continue;
       if (!e.uan) { warnings.push(`${e.name} (${e.eid}) has no UAN`); continue; }
-      const epfW = co?.pfCeiling === false ? s.basic : Math.min(s.basic, 15000);
-      const epsW = Math.min(s.basic, 15000);
+      // the PF wages the payslip used (Code wages, ceiling); EPS and EDLI never above the month's ceiling
+      const ceil = pfRates(m).wageCeiling;
+      const epfW = s.pfW ?? (co?.pfCeiling === false ? s.basic : Math.min(s.basic, ceil));
+      const epsW = Math.min(epfW, ceil);
       const eps = Math.round(epsW * 0.0833);
       rows.push([e.uan, String(e.name).toUpperCase(), s.gross, epfW, epsW, epsW, s.pfE, eps, s.pfR - eps, n(s.lop), 0]);
     }

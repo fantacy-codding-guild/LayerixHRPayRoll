@@ -84,7 +84,7 @@ export const POST = handler(async (req: Request) => {
       if (merged.lop + merged.cl + merged.ml > merged.wd) return fail("leave + LOP days exceed working days");
       Object.assign(s, p);
       if (p.ptax !== undefined) s.ptManual = true; // typed in: automatic PT leaves it alone
-      if (changed) Object.assign(s, compute(emp, { m, wd: merged.wd, lop: merged.lop, adv: merged.adv, ptax: merged.ptax, emi: s.emi || 0, tds: s.tds || 0, ex: [...(s.ex ?? []), ...(s.adj ?? [])], lwfE: s.lwfE || 0, lwfR: s.lwfR || 0, otHrs: s.otHrs || 0, ceiling: co.pfCeiling, adminPct: co.adminPct ?? 1, epfo: !!co.epfo }));
+      if (changed) Object.assign(s, compute(emp, { m, wd: merged.wd, lop: merged.lop, adv: merged.adv, ptax: merged.ptax, emi: s.emi || 0, tds: s.tds || 0, ex: [...(s.ex ?? []), ...(s.adj ?? [])], lwfE: s.lwfE || 0, lwfR: s.lwfR || 0, otHrs: s.otHrs || 0, ceiling: co.pfCeiling, spWage: !!co.pfSp, adminPct: co.adminPct ?? 1, epfo: !!co.epfo }));
       toSave.push(s);
       out.push({ row, status: "updated" });
     } else {
@@ -93,7 +93,7 @@ export const POST = handler(async (req: Request) => {
       if (v.lop + v.cl + v.ml > v.wd) return fail("leave + LOP days exceed working days");
       toCreate.push({
         uid: emp._id, cid: u.cid, m, wd: v.wd, lop: v.lop, cl: v.cl, ml: v.ml, adv: v.adv, ptax: v.ptax, ptManual: p.ptax !== undefined,
-        ...compute(emp, { m, wd: v.wd, lop: v.lop, adv: v.adv, ptax: v.ptax, ceiling: co.pfCeiling, adminPct: co.adminPct ?? 1, epfo: !!co.epfo }),
+        ...compute(emp, { m, wd: v.wd, lop: v.lop, adv: v.adv, ptax: v.ptax, ceiling: co.pfCeiling, spWage: !!co.pfSp, adminPct: co.adminPct ?? 1, epfo: !!co.epfo }),
         payDate: (p.payDate as string) ?? nextMonthDate(m, co.salaryDay), paid: (p.paid as boolean) ?? false,
         pfDate: (p.pfDate as string) ?? nextMonthDate(m, co.pfDay), pfDone: (p.pfDone as boolean) ?? false,
         pub: false,

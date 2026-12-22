@@ -12,7 +12,7 @@ import { assertCan, loadActor, targetOf } from "./org";
 import { can } from "./permissions";
 import { leaveBalances, isLocked } from "./workflow";
 import { loanOutstanding } from "./payroll";
-import { gratuity } from "./statrates";
+import { codeWages, gratuity } from "./statrates";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type A = any;
@@ -48,7 +48,7 @@ export async function autoLines(e: A, notice?: { days: number; by: "emp" | "er" 
       : { k: "notice", n: `Notice period shortfall (${notice.days} days)`, t: "d", a, why: `Rs ${gross} gross / 30 x ${notice.days} days`, auto: true });
   }
   if (e.doj) {
-    const g = gratuity(e.basic || 0, e.doj, e.lwd);
+    const g = gratuity(codeWages(e, String(e.lwd).slice(0, 7), !!co?.pfSp), e.doj, e.lwd);
     lines.push({ k: "gratuity", n: "Gratuity", t: "e", a: g.amt, why: g.why, auto: true });
   }
   const m = String(e.lwd).slice(0, 7);

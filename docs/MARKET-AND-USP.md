@@ -9,7 +9,7 @@ each other. Treat them as rough ranges. Ask each vendor for a quote before you s
 
 | Product | Best known for | Indicative price (before GST) |
 |---|---|---|
-| **greytHR** | The default choice for Indian SMBs; strong statutory compliance | Free up to about 25 employees. Paid plans from about ₹2,500 a month for 50 employees, then about ₹45 to ₹85 per extra employee |
+| **greytHR** | The default choice for Indian SMBs; strong statutory compliance | Free up to about 25 employees. Paid plans: ₹3,495 (Essential) or ₹5,495 (Growth) a month for 50 employees, then ₹45 or ₹85 per extra employee (their pricing page, December 2026) |
 | **Keka** | Modern HR suite: performance, hiring, payroll | Roughly ₹7,000 to ₹10,000 a month for up to 100 employees (sources disagree) |
 | **Zoho Payroll** | Cheap, tied into Zoho Books and the Zoho suite | Free for very small teams. Paid plans from about ₹1,000 a month per organisation, or about ₹33 per employee |
 | **RazorpayX Payroll** | Payroll plus actual salary payment from a Razorpay current account | From about ₹2,500 to ₹3,500 a month for up to about 20 employees |
@@ -40,13 +40,15 @@ These are built, and the end-to-end tests cover them (see `docs/TEST-REPORT.md`)
    is where double payments happen.
 3. **Branch HR to Finance hand-off, built in.**
    - Branch HR prepares payroll.
-   - A pre-payroll check blocks common errors (missing bank details, pay under minimum wage).
+   - A pre-payroll check blocks publishing on a duplicate Emp ID, net pay below zero, or more leave and absent days
+     than working days. It warns about missing bank details, UAN, ESIC number or PAN, unmarked attendance and pending
+     leave. It does not check minimum wage.
    - Finance confirms or sends it back with a reason.
    - Payments then need **two different people** and a two-step login code.
 
    Multi-branch companies usually run this over email and Excel.
 4. **Bank-grade security for a small-company price.**
-   - Each company's PAN and bank numbers are encrypted with its own key.
+   - PAN and bank numbers are encrypted. A separate key for each company works only after `COMPANY_KEYS` is switched on.
    - Two-step login can be made required for HR and Finance.
    - The audit log is never deleted.
    - Legal hold, full data export and a 30-day deletion with a cancel window.
