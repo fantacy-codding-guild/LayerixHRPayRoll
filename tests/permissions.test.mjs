@@ -133,3 +133,29 @@ test("reporting chain: TL -> dept -> branch -> main, no self, no duplicates", ()
   assert.deepEqual(chain({ id: "u-1", mgr: "u-dm", teamId: ALPHA }), ["u-dm", "u-tl", "u-bm", "u-main"]);
   assert.equal(effectiveManager({ id: "u-main", branchId: "b-hq" }, units), null);
 });
+
+// --- required two-step login: who counts as staff, by grants rather than the role field ---
+test("holdsSensitive: seeded HR, owner and Finance roles count; managers and plain employees don't", async () => {
+  const { holdsSensitive } = await import("../src/lib/permissions.ts");
+  for (const k of ["hr_admin", "md", "finance"]) assert.equal(holdsSensitive(actorWith(k)), true, k);
+  for (const k of ["main_branch_manager", "branch_manager", "dept_manager", "team_lead", "employee"]) assert.equal(holdsSensitive(actorWith(k)), false, k);
+});
+
+test("holdsSensitive: an 'employee' given a custom role with salaries or payments counts, at any scope but self", async () => {
+  const { holdsSensitive } = await import("../src/lib/permissions.ts");
+  const withGrant = (perms, scope) => ({ id: "u-self", branchId: PUNE, deptId: SALES, teamId: ALPHA,
+    grants: [{ role: "employee", perms: role("employee").perms, scope: "self" }, { role: "custom", perms, scope }] });
+  for (const p of ["salary.view", "payment.release", "payroll.run", "settings.edit", "role.manage", "data.export_full"]) {
+    for (const s of ["team", "dept", "branch", "company"]) assert.equal(holdsSensitive(withGrant([p], s)), true, `${p} @ ${s}`);
+    assert.equal(holdsSensitive(withGrant([p], "self")), false, `${p} @ self is only their own records`);
+  }
+  assert.equal(holdsSensitive(withGrant(["leave.approve", "attendance.view"], "company")), false, "manager-only permissions");
+});
+
+test("holdsSensitive: legacy fin flag on an employee implies the Finance grant", async () => {
+  const { holdsSensitive } = await import("../src/lib/permissions.ts");
+  const perms = (k) => role(k)?.perms ?? [];
+  const grants = legacyGrants({ role: "emp", fin: true }, { orgV2: false, hasReports: false, perms });
+  assert.equal(holdsSensitive({ id: "u", grants }), true);
+  assert.equal(holdsSensitive({ id: "u", grants: legacyGrants({ role: "emp" }, { orgV2: false, hasReports: true, perms }) }), false, "a line manager");
+});

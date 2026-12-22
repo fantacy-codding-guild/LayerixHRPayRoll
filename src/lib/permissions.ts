@@ -94,6 +94,20 @@ export function holdsRole(actor: Actor, role: string, target: Target): boolean {
   return actor.grants.some((g) => g.role === role && covers(actor, g, target));
 }
 
+/**
+ * Permissions that reach salaries, money, payroll, secrets or company-wide control. Whoever holds one for anyone
+ * beyond their own records counts as staff for required two-step login, and uses the website, not the phone app,
+ * whatever their role field says (a custom role or an assignment can grant these to an "employee").
+ */
+export const SENSITIVE_PERMS: readonly Perm[] = [
+  "salary.view", "employee.edit", "payable.view", "payment.prepare", "payment.release",
+  "payroll.run", "payroll.publish", "payroll.schedule", "report.statutory",
+  "settings.edit", "role.manage", "audit.view", "data.export_full", "storage.manage", "document.edit",
+];
+export function holdsSensitive(actor: Actor): boolean {
+  return actor.grants.some((g) => g.scope !== "self" && g.perms.some((p) => (SENSITIVE_PERMS as readonly string[]).includes(p)));
+}
+
 export function hasCompanyWide(actor: Actor, perm: Perm): boolean {
   return actor.grants.some((g) => g.perms.includes(perm) && g.scope === "company");
 }

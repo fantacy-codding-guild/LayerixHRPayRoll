@@ -9,7 +9,7 @@ export function SetupMfa({ home }: { home: string }) {
     window.location.href = "/login";
   }
   return (
-    <AuthShell title="Set up two-step login" subtitle="Your company requires it for HR, Finance and the owner. It takes two minutes with an authenticator app (Google Authenticator, Microsoft Authenticator, Authy).">
+    <AuthShell title="Set up two-step login" subtitle="Your company requires it for HR, Finance, the owner and anyone with access to salaries, payments or settings. It takes two minutes with an authenticator app (Google Authenticator, Microsoft Authenticator, Authy).">
       <TwoStep />
       <div className="mt-6 flex flex-wrap gap-3 text-sm">
         <a href={home} className={btnCls("pri")}>Continue to the portal</a>

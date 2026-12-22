@@ -220,6 +220,20 @@ try {
     check("HR with a code session works as before", g.status === 200, `status ${g.status}`);
     g = await get("/api/me", emp);
     check("ordinary employees are not affected", g.status === 200, `status ${g.status}`);
+    // an "employee" whom a custom role lets see salaries counts as staff too (by grants, not by the role field)
+    const helper = { _id: new ObjectId(), cid: oldCid, email: "payroll-helper@older-e2e.test", name: "Payroll Helper", eid: "OLD2", role: "emp", active: true, exited: false, tv: 0, pw: hr.pw }; // password: Str0ng-Passw0rd!
+    const helperRole = new ObjectId();
+    await C("users").insertOne(helper);
+    await C("roles").insertOne({ _id: helperRole, cid: oldCid, name: "Payroll helper E2E", perms: ["salary.view", "employee.view"], defaultScope: "company", system: false });
+    await C("userroles").insertOne({ cid: oldCid, uid: helper._id, roleId: helperRole, scope: "company", src: "manual" });
+    g = await get("/api/me", await sid(helper, false));
+    check("an employee granted salaries by a custom role is stopped without a code", g.status === 403 && /two-step/i.test(g.j.error ?? ""), `status ${g.status}`);
+    g = await get("/api/me", await sid(helper, true));
+    check("  and works with a code session", g.status === 200, `status ${g.status}`);
+    g = await get("/api/settings/security", codeHr);
+    check("  and is counted as staff on the policy card", g.status === 200 && g.j.staff >= 2, JSON.stringify(g.j));
+    const tok = await post("/api/auth/token", { email: helper.email, password: "Str0ng-Passw0rd!", device: { name: "E2E phone" } });
+    check("  the phone app refuses them (website only) once the password is right", tok.status === 403 && /website/i.test(tok.j.error ?? ""), `status ${tok.status} ${JSON.stringify(tok.j)}`);
     x = await put("/api/settings/security", { mfaRequired: false }, codeHr);
     g = await get("/api/employees", plainHr);
     check("made optional again: HR without a code works", x.status === 200 && g.status === 200, `status ${x.status}/${g.status}`);

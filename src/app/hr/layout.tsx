@@ -6,7 +6,7 @@ import { brandFor } from "@/lib/brand";
 export default async function HrLayout({ children }: { children: React.ReactNode }) {
   const u = await getUser();
   if (!u || u.role === "emp") redirect("/login");
-  if (u.mfaNeeded) redirect("/setup-mfa"); // the company requires two-step login for HR, Finance and the owner
+  if (u.mfaNeeded) redirect("/setup-mfa"); // the company requires two-step login for HR, Finance, the owner and holders of sensitive permissions
   const hr = u.role === "hr";
   const nav: NavEntry[] = hr
     ? [

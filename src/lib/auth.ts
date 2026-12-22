@@ -5,6 +5,7 @@ import { ensureKey } from "./keys";
 import { Company, User } from "./models";
 import { deviceLive } from "./devices";
 import { HttpError } from "./api";
+import { holdsSensitive } from "./permissions";
 
 const key = () => new TextEncoder().encode(process.env.JWT_SECRET);
 const COOKIE = "sid";
@@ -57,9 +58,16 @@ export async function getUser(): Promise<SessionUser | null> {
     const ok = u && u.active && !u.exited && (u.tv ?? 0) === ((payload.tv as number) ?? 0);
     // a phone's access token (Phase 8.1) dies with its device: revocation reaches every server within the 5 s cache
     const live = !payload.did || (await deviceLive(String(payload.did)));
-    // Phase 9: where the company requires it, staff without a two-step session may only set two-step login up
-    const staff = !!u && (u.role === "hr" || u.role === "fin" || u.role === "md" || !!u.fin);
-    const mfaNeeded = !!co?.mfaRequired && staff && payload.mfa !== true;
+    // Phase 9: where the company requires it, staff without a two-step session may only set two-step login up.
+    // Staff = the role field, or anyone granted a sensitive permission (salaries, payments, settings...) by a role.
+    let mfaNeeded = false;
+    if (ok && co?.mfaRequired && payload.mfa !== true) {
+      mfaNeeded = u.role === "hr" || u.role === "fin" || u.role === "md" || !!u.fin;
+      if (!mfaNeeded) {
+        const { loadActor } = await import("./org"); // org imports this file; loaded here to avoid an import cycle
+        mfaNeeded = holdsSensitive(await loadActor(u as unknown as SessionUser));
+      }
+    }
     const out = ok && live ? ({ ...u, mfaOk: payload.mfa === true, did: payload.did ? String(payload.did) : undefined, mfaNeeded } as SessionUser) : null;
     if (out) await ensureKey(out.cid); // the company's data key (Phase 7.4), loaded before any route writes a secret
     if (cache.size > 5000) cache.clear();
@@ -70,7 +78,7 @@ export async function getUser(): Promise<SessionUser | null> {
   }
 }
 
-export const MFA_REQUIRED_MSG = "Your company requires two-step login for HR, Finance and the owner. Set it up under Security, then sign in again with your code.";
+export const MFA_REQUIRED_MSG = "Your company requires two-step login for HR, Finance, the owner and anyone with access to salaries, payments or settings. Set it up under Security, then sign in again with your code.";
 
 /** `enroll`: the few routes that must work before two-step login is set up (its own setup, who am I). */
 export async function requireUser(role?: "hr" | "md" | "emp", o: { enroll?: boolean } = {}) {

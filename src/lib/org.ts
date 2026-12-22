@@ -5,7 +5,7 @@ import { db } from "./db";
 import { Branch, Company, Department, Role, Team, User, UserRole } from "./models";
 import { HttpError } from "./api";
 import { requireUser, type SessionUser } from "./auth";
-import { can, hasCompanyWide, legacyGrants, LOCKED_ROLE, PERMS, reach, SYSTEM_ROLES, type Actor, type Grant, type Perm, type Scope, type Target } from "./permissions";
+import { can, hasCompanyWide, legacyGrants, LOCKED_ROLE, PERMS, reach, SENSITIVE_PERMS, SYSTEM_ROLES, type Actor, type Grant, type Perm, type Scope, type Target } from "./permissions";
 import type { OrgUnits } from "./reporting";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -58,6 +58,24 @@ export async function loadActor(u: SessionUser): Promise<Actor> {
   if (cache.size > 5000) cache.clear();
   cache.set(key, { a, exp: Date.now() + 20_000 });
   return a;
+}
+
+/**
+ * Mongo filter for the active people who count as staff for required two-step login: the HR / Finance / owner role
+ * fields, plus anyone a role grants a sensitive permission beyond their own records (the same rule as holdsSensitive).
+ */
+export async function sensitiveStaffFilter(cid: unknown) {
+  await ensureSystemRoles(cid);
+  const roles = await Role.find({ cid }).select("key perms").lean();
+  const sens = (roles as A[]).filter((r) => (r.perms ?? []).some((p: string) => (SENSITIVE_PERMS as readonly string[]).includes(p)));
+  const keys = new Set(sens.map((r) => r.key).filter(Boolean));
+  const uids = await UserRole.distinct("uid", { cid, roleId: { $in: sens.map((r) => r._id) }, scope: { $ne: "self" } });
+  const or: Record<string, unknown>[] = [{ role: { $in: ["hr", "fin", "md"] } }, { fin: true }, { _id: { $in: uids } }];
+  // grants implied by older fields (lib/permissions legacyGrants), if HR gave those system roles a sensitive permission
+  if (keys.has("team_lead")) or.push({ _id: { $in: await User.distinct("mgr", { cid, exited: { $ne: true }, mgr: { $ne: null } }) } });
+  if (keys.has("dept_manager")) or.push({ mscope: "dept" });
+  if (keys.has("branch_manager")) or.push({ mscope: "branch" });
+  return { $or: or, active: true, exited: { $ne: true } };
 }
 
 /** Signed-in user who holds `perm` at some scope. Use `assertCan` / `reachFilter` to limit which records. */

@@ -5,7 +5,7 @@ import { Badge, Btn, Card, Msg } from "./ui";
 
 type P = { mfaRequired: boolean; staff: number; withMfa: number; mineOn: boolean };
 
-/** Phase 9: require two-step login for HR, Finance and the owner. */
+/** Phase 9: require two-step login for HR, Finance, the owner and holders of sensitive permissions. */
 export function MfaPolicyCard() {
   const [p, setP] = useState<P | null>(null);
   const [err, setErr] = useState("");
@@ -22,7 +22,7 @@ export function MfaPolicyCard() {
   return (
     <Card title="Two-step login for staff">
       <p className="text-sm text-slate-600">
-        When required, everyone with HR, Finance or owner access must use an authenticator app code to sign in. Anyone who
+        When required, everyone with HR, Finance or owner access, and anyone whose role lets them see salaries, handle payments, run payroll or change settings, must use an authenticator app code to sign in. Anyone who
         hasn&apos;t set it up yet is taken straight to the set-up page and can&apos;t open anything else until they finish.
       </p>
       <p className="mt-3 text-sm">

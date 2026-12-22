@@ -26,7 +26,7 @@ const companySchema = new Schema(
     pfSp: { type: Boolean, default: false },     // special allowance counts as PF / gratuity wages (CA-CONFIRM)
     adminPct: { type: Number, default: 1 },      // admin charges = this % of basic salary
     epfo: { type: Boolean, default: false },     // EPFO charges: admin 0.50% + EDLI 0.50% of PF wages (instead of adminPct)
-    mfaRequired: Boolean, // Phase 9: HR, Finance and the owner must use two-step login (launch gate 5)
+    mfaRequired: Boolean, // Phase 9: HR, Finance, the owner and holders of sensitive permissions must use two-step login (launch gate 5)
     brandColor: String, logoAt: Date,              // Phase 7.5 branding: accent colour (#rrggbb); when the logo (collection logos) last changed
     dek: { type: String, select: false }, dekOld: { type: String, select: false }, dekAt: { type: Date, select: false },          // Phase 7.4: this company's data key, wrapped with DATA_KEY. Never sent out.
     finFlow: { type: Boolean, default: false },  // Phase 6: payroll is published only when Finance confirms a submission

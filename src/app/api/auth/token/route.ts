@@ -7,11 +7,20 @@ import { passwordCheck } from "@/lib/login";
 import { mfaCheck } from "@/lib/mfa";
 import { openDevice } from "@/lib/devices";
 import { ipOf, limited } from "@/lib/ratelimit";
+import { loadActor } from "@/lib/org";
+import { holdsSensitive } from "@/lib/permissions";
+import type { SessionUser } from "@/lib/auth";
 
-// The phone app is for employees and managers (role "emp"). HR, Finance, owner and admin accounts use the website.
+// The phone app is for employees and managers (role "emp"). HR, Finance, owner and admin accounts use the website,
+// and so does an "employee" whom a role grants salaries, payments, payroll or settings (lib/permissions SENSITIVE_PERMS).
 // Checked only after the password (or code) is right, so it tells a stranger nothing about an account.
 const APP_ONLY_EMP = "The Layerix phone app is for employees and managers. HR, Finance and admin accounts: please use the website.";
-const appRole = (role: string) => { if (role !== "emp") throw new HttpError(403, APP_ONLY_EMP); };
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function appRole(x: any) {
+  if (x.role !== "emp") throw new HttpError(403, APP_ONLY_EMP);
+  const u = (typeof x.toObject === "function" ? x.toObject() : x) as SessionUser;
+  if (holdsSensitive(await loadActor(u))) throw new HttpError(403, APP_ONLY_EMP);
+}
 
 const deviceZ = z.object({ name: z.string().trim().max(60).optional(), platform: z.enum(["android", "ios", "other"]).optional() }).default({});
 
@@ -29,12 +38,12 @@ export const POST = handler(async (req: Request) => {
   if ("ticket" in d) {
     if (await limited(`mfa:${ip}`, 20, 60_000)) throw new HttpError(429, "Too many attempts from this network. Wait a minute and try again.");
     const { x } = await mfaCheck(d.ticket, d.code);
-    appRole(x.role);
+    await appRole(x);
     return ok({ role: x.role, ...(await openDevice(x, d.device, true, ip)) });
   }
   if (await limited(`login:${ip}`, 30, 60_000)) throw new HttpError(429, "Too many attempts from this network. Wait a minute and try again.");
   const u = await passwordCheck(d.email, d.password);
-  appRole(u.role);
+  await appRole(u);
   if (u.mfa?.on) return ok({ mfa: true, ticket: await mfaTicket(String(u._id), u.tv ?? 0) });
   return ok({ role: u.role, ...(await openDevice(u, d.device, false, ip)) });
 });
