@@ -97,7 +97,7 @@ try {
   check("one company, one HR admin, signed in", (await C("companies").countDocuments({ name: "Signup E2E Pvt Ltd" })) === 1 && hr?.role === "hr" && String(hr.cid) === String(co?._id) && /^sid=/.test(cookie ?? ""));
   check("the pending signup is gone (one use)", !(await C("signups").findOne({ email })));
   r = await post("/api/auth/signup/verify", { email, otp: "424242" }, { cookie: su });
-  check("the same code again -> 400", r.status === 400);
+  check("the same code again is refused (setup is closed now)", r.status === 400 || r.status === 403, `status ${r.status}`);
   check("the new company has its own data key, never sent out", typeof co?.dek === "string" && co.dek.length > 40);
   r = await get("/api/company", cookie);
   check("company settings don't include the key", r.status !== 200 || !JSON.stringify(r.j).includes(co.dek), `status ${r.status}`);
@@ -242,6 +242,40 @@ try {
   check("  the company keeps its own data key", (await C("companies").findOne({ _id: oldCid }))?.dek === oldCo.dek);
   check("  the other company is untouched", !!(await C("companies").findOne({ _id: co._id })) && !!(await C("users").findOne({ email })));
   check("  staging is cleaned up (only the unfinished, empty start is left)", (await C("restorestage").countDocuments({ kind: "doc" })) === 0 && (await C("restorestage").countDocuments({ kind: "meta" })) === 1);
+  // an edited backup file can't raise anyone's access, approve bank layouts, plant audit history or open foreign secrets
+  {
+    const real = ex;
+    const forged = JSON.parse(JSON.stringify(real));
+    const fu = forged.collections.users;
+    fu.find((x) => x.email === oldEmp.email).role = "boss";
+    ex = forged;
+    r = await restore("merge");
+    check("a record that doesn't fit its schema stops the restore (nothing changed)", r.status === 400 && /doesn't fit/.test(r.j.error ?? "") && !!(await C("users").findOne({ _id: oldEmp._id, role: "emp" })), `status ${r.status} ${r.j.error}`);
+    const forged2 = JSON.parse(JSON.stringify(real));
+    const u2 = forged2.collections.users;
+    u2.find((x) => x.email === oldHr.email).role = "emp"; // the restorer demoting (or promoting) themselves
+    const xe2 = u2.find((x) => x.email === oldEmp.email);
+    xe2.evil = "planted";
+    const sealed = (await C("users").findOne({ _id: oldEmp._id })).pan; // v2:<this company>:...
+    xe2.pan = `v2:${co._id}:${sealed.split(":")[2]}`; // claims to be the other company's ciphertext
+    const tplId = new ObjectId();
+    forged2.collections.banktemplates = [...(forged2.collections.banktemplates ?? []), { _id: { $oid: String(tplId) }, cid: { $oid: String(oldCid) }, name: "Forged layout", format: "csv", columns: [{ header: "Acc", field: "acc" }], ok: true, okBy: { $oid: String(oldHr._id) }, okBn: "Someone" }];
+    const auditId = new ObjectId();
+    forged2.collections.audits = [...(forged2.collections.audits ?? []), { _id: { $oid: String(auditId) }, cid: { $oid: String(oldCid) }, bn: "Ghost", a: "approve", e: "payroll", sm: "Planted history", at: { $date: new Date().toISOString() } }];
+    ex = forged2;
+    r = await restore("replace");
+    ex = real;
+    check("an edited backup restores", r.status === 200, `status ${r.status} ${JSON.stringify(r.j).slice(0, 200)}`);
+    check("  the restorer's own role is never taken from the file", (await C("users").findOne({ _id: oldHr._id }))?.role === "hr");
+    const e2 = await C("users").findOne({ _id: oldEmp._id });
+    check("  fields the schema doesn't know are dropped", !!e2 && !("evil" in e2));
+    check("  another company's encrypted value is dropped, never opened", !!e2 && !e2.pan, String(e2?.pan).slice(0, 40));
+    const tpl = await C("banktemplates").findOne({ _id: tplId });
+    check("  a bank layout from the file waits for approval", !!tpl && tpl.ok === false && !tpl.okBy, JSON.stringify(tpl ?? {}).slice(0, 120));
+    const ar = await C("audits").findOne({ _id: auditId });
+    check("  audit rows from the file are marked as imported", ar?.imp === true);
+    await C("users").updateOne({ _id: oldEmp._id }, { $set: { pan: sealed } }); // put the real PAN back for later sections
+  }
   // --- Phase 9: two-step login required for HR, Finance and the owner -----------------------------------------------
   {
     const put = (path, b, cookie) => fetch(BASE + path, { method: "PUT", headers: { "content-type": "application/json", cookie }, body: JSON.stringify(b) });

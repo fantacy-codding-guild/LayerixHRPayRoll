@@ -19,7 +19,7 @@ const stepZ = z.discriminatedUnion("step", [
 ]);
 
 export const POST = handler(async (req: Request) => {
-  const u = await requireBackupAccess("Restoring a backup");
+  const u = await requireBackupAccess("Restoring a backup", true);
   const d = await body(req, stepZ);
   await db();
   if (d.step === "start") {

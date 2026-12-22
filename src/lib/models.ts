@@ -200,7 +200,7 @@ const annSchema = new Schema(
 
 // Audit trail, auto-deleted after 400 days to protect the free-tier storage
 const auditSchema = new Schema(
-  { cid: Schema.Types.ObjectId, by: Schema.Types.ObjectId, bn: String, a: String, e: String, r: String, sm: String, at: { type: Date, default: Date.now } }, // kept for good (no TTL): audit rows are legal records
+  { cid: Schema.Types.ObjectId, by: Schema.Types.ObjectId, bn: String, a: String, e: String, r: String, sm: String, at: { type: Date, default: Date.now }, imp: Boolean }, // imp = brought in from a backup file; kept for good (no TTL): audit rows are legal records
   { versionKey: false }
 );
 auditSchema.index({ cid: 1, at: -1 });

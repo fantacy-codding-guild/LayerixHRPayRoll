@@ -20,10 +20,12 @@ import { can, hasCompanyWide } from "./permissions";
 const EJSON = mongoose.mongo.BSON.EJSON;
 
 /** Full backup and restore: a company-wide HR admin with the full-backup permission, signed in with a two-step code. */
-export async function requireBackupAccess(what = "The full backup") {
+export async function requireBackupAccess(what = "The full backup", restore = false) {
   const u = await requireHrAdmin();
   const actor = await loadActor(u);
   if (!can(actor, "data.export_full") || !hasCompanyWide(actor, "data.export_full")) throw new HttpError(403, `${what} needs the full-backup permission`);
+  // a restore can set anyone's role, so only someone who may already change roles company-wide can run one
+  if (restore && (!can(actor, "role.manage") || !hasCompanyWide(actor, "role.manage"))) throw new HttpError(403, `${what} needs the permission to manage roles for the whole company`);
   if (!u.mfaOk) throw new HttpError(403, `${what} needs two-step login. Turn it on under Security, then sign in again with your code.`);
   return u;
 }

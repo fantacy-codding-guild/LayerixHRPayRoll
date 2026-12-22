@@ -32,7 +32,7 @@ export default function Page() {
                   <td className="whitespace-nowrap px-5 py-2.5 text-xs text-slate-500">{new Date(a.at).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" })}</td>
                   <td className="whitespace-nowrap">{a.bn}</td>
                   <td><Badge tone={["delete", "reject", "unlock"].includes(a.a) ? "red" : ["create", "approve", "publish"].includes(a.a) ? "green" : "slate"}>{a.a}</Badge> <span className="text-xs text-slate-400">{a.e}</span></td>
-                  <td className="py-2.5 pr-5 text-slate-700">{a.sm}</td>
+                  <td className="py-2.5 pr-5 text-slate-700">{a.imp && <Badge tone="slate">From backup</Badge>} {a.sm}</td>
                 </tr>
               ))}
             </tbody>

@@ -13,8 +13,16 @@
  *   - logins are not in backups: passwords, two-step keys and sign-in counters are never taken from the file. People
  *     who exist now keep their current sign-in; the others use "First time login" to set a password;
  *   - the person restoring always keeps their own account;
- *   - audit rows are never deleted: the backup's are added, and the restore itself is audited;
- *   - PAN and bank numbers (readable in the file) are encrypted again with this company's key;
+ *   - only someone who may manage roles company-wide can restore (lib/dataexport.ts requireBackupAccess);
+ *   - every record is checked against its schema, and fields the schema doesn't know are dropped;
+ *   - the restorer's own role, status and role assignments are never taken from the file;
+ *   - audit rows are never deleted: the backup's are added marked imp (imported), and the restore itself is audited;
+ *   - PAN and bank numbers must be readable in the file (as the export writes them) or sealed with this company's own
+ *     key; anything else that looks encrypted is dropped, so the restore can't be used to decrypt foreign values.
+ *     They are encrypted again with this company's key. Storage passwords are never taken from a file;
+ *   - approvals that decide where money or files go (bank file layouts, storage settings) are not taken from the file:
+ *     an existing record keeps its current approval only if nothing that matters changed, otherwise it waits for a
+ *     new approval;
  *   - this company's data key is never replaced.
  */
 import mongoose from "mongoose";
@@ -22,7 +30,7 @@ import { randomBytes } from "node:crypto";
 import { Readable } from "node:stream";
 import "./models"; // registers every model, so the list of company collections below is complete
 import { HttpError } from "./api";
-import { dec, enc } from "./crypto";
+import { dec, enc, keyOf } from "./crypto";
 import { audit } from "./audit";
 import { dropCompanySessions, type SessionUser } from "./auth";
 import { dropGrants } from "./org";
@@ -35,6 +43,13 @@ const STAGE = "restorestage";
 const NEVER = new Set(["devices", "ratelimits", "signups", STAGE]);
 const LOGIN = ["pw", "mfa", "otp", "otpExp", "otpTries", "otpAt", "fails", "lockTo", "tv"];
 const SECRET = ["pan", "acc"]; // users: readable in the backup, encrypted at rest
+const ACCESS = ["role", "fin", "active", "exited"]; // the restorer's own: always the current values
+const APPROVAL = ["ok", "okBy", "okBn", "okAt", "pending"];
+// what a bank layout or storage setting approval covers: change any of these and it needs approving again
+const APPROVED: Record<string, string[]> = {
+  banktemplates: ["format", "delimiter", "header", "columns", "resp", "isDefault"],
+  storageconfigs: ["provider", "settings", "active"],
+};
 export type RestoreMode = "replace" | "merge";
 
 const D = () => mongoose.connection.db!;
@@ -85,14 +100,38 @@ export async function stageFilePart(u: SessionUser, rid: string, f: { id: string
 function cleanUser(d: A, cid: unknown) {
   for (const k of LOGIN) delete d[k];
   for (const k of SECRET) {
-    if (typeof d[k] !== "string" || !d[k]) continue;
-    const plain = dec(d[k]);
-    // still ciphertext = sealed with a key this server doesn't have: drop it rather than store garbage
-    if (plain === d[k] && d[k].startsWith("v2:")) delete d[k];
-    else d[k] = enc(plain, cid);
+    const v = d[k];
+    if (typeof v !== "string" || !v) continue;
+    if (v.startsWith("v2:")) {
+      // only this company's own sealed values are opened; another company's (or a broken one) is dropped
+      const plain = keyOf(v) === String(cid) ? dec(v) : v;
+      if (plain === v) delete d[k]; else d[k] = enc(plain, cid);
+    } else if (dec(v) !== v) delete d[k]; // older DATA_KEY ciphertext: never opened from a file
+    else d[k] = enc(v, cid); // readable, as the export writes it
   }
   return d;
 }
+
+const modelByCol = () => new Map(Object.values(mongoose.models).map((m) => [m.collection.collectionName, m]));
+
+/** Drop fields the schema doesn't know (top level) and check types, enums and required fields. */
+function checkDoc(M: mongoose.Model<A>, col: string, d: A) {
+  for (const k of Object.keys(d)) {
+    if (k === "_id") continue;
+    const t = M.schema.pathType(k);
+    if (t !== "real" && t !== "nested") delete d[k];
+  }
+  // secrets are checked as text only (the schema's setter would encrypt them)
+  const probe = { ...d };
+  for (const k of [...SECRET, "secret"]) if (typeof probe[k] === "string") probe[k] = "x";
+  const err = new M(probe).validateSync();
+  if (err) {
+    const first = Object.values(err.errors ?? {})[0] as A;
+    throw new HttpError(400, `The backup has a record in "${col}" that doesn't fit (${String(d._id ?? "no id")}: ${first?.path ?? ""} ${first?.kind ?? err.message}). Nothing was changed.`);
+  }
+}
+
+const same = (a: A, b: A, keys: string[]) => keys.every((k) => JSON.stringify(a?.[k] ?? null) === JSON.stringify(b?.[k] ?? null));
 
 export async function finishRestore(u: SessionUser, rid: string) {
   const m = await meta(u, rid);
@@ -102,10 +141,16 @@ export async function finishRestore(u: SessionUser, rid: string) {
 
   // the backup, collection by collection, forced onto this company
   const byCol = new Map<string, A[]>();
+  const models = modelByCol();
   for await (const s of stage().find({ rid, kind: "doc" }).project({ col: 1, j: 1 })) {
     const d: A = EJSON.parse(s.j as string);
     if (s.col === "companies") d._id = cid; else d.cid = cid;
+    const M = models.get(s.col as string);
+    if (!M) continue;
+    checkDoc(M, s.col as string, d);
     if (s.col === "users") cleanUser(d, cid);
+    if (s.col === "storageconfigs") delete d.secret; // passwords are never taken from a file
+    if (s.col === "audits") d.imp = true;
     const list = byCol.get(s.col as string) ?? [];
     list.push(d);
     byCol.set(s.col as string, list);
@@ -128,6 +173,30 @@ export async function finishRestore(u: SessionUser, rid: string) {
           await c.replaceOne({ _id: cid }, next, { session, upsert: true });
           counts[col] = { added: 1 };
           continue;
+        }
+        if (APPROVED[col] && docs.length) {
+          // approvals stand only where the approved settings are unchanged; storage keeps its current password
+          const cur = new Map((await c.find({ cid }, { session }).toArray()).map((x: A) => [String(x._id), x]));
+          for (const d of docs) {
+            const was: A = cur.get(String(d._id));
+            for (const k of APPROVAL) delete d[k];
+            if (was && same(was, d, APPROVED[col])) { for (const k of APPROVAL) if (was[k] !== undefined) d[k] = was[k]; }
+            else d.ok = false; // waits for a new approval (bank layout) or a new check (storage)
+            if (col === "storageconfigs" && was?.secret !== undefined) d.secret = was.secret;
+          }
+        }
+        if (col === "users") {
+          // the restorer's own role and status always stay as they are now
+          const me: A = await c.findOne({ _id: new ObjectId(String(u._id)), cid }, { session });
+          if (me) for (const d of docs) if (String(d._id) === String(me._id) || d.email === me.email) for (const k of ACCESS) { if (me[k] === undefined) delete d[k]; else d[k] = me[k]; }
+        }
+        if (col === "userroles") {
+          // and so do their role assignments: the file's are ignored, the current ones are kept
+          const mine = String(u._id);
+          const rest = docs.filter((d) => String(d.uid) !== mine);
+          const keep = mode === "replace" ? await c.find({ cid, uid: new ObjectId(mine) }, { session }).toArray() : [];
+          docs.length = 0;
+          docs.push(...rest.filter((d) => !keep.some((k: A) => String(k._id) === String(d._id))), ...keep);
         }
         if (col === "audits" || mode === "merge") {
           // add what isn't there yet (by id); audit rows are never removed
