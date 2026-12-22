@@ -83,8 +83,13 @@ people. S3: a few people, or a workaround exists.
 ## 4. Keeping records
 
 Payroll records may have to be kept for years under labour and tax law (confirm the period with your CA). There is no
-company deletion in this install. Download the full export (HR → Company details → *Your data*) regularly as an extra
+company deletion in this install. Download the full backup (HR → Company details → *Your data*) regularly as an extra
 copy, and keep it somewhere safe: it contains readable PAN and bank numbers.
+
+To bring data back, use *Restore a backup* on the same card. Try *Add missing only* first: it never changes or removes
+anything. *Replace everything* makes the company exactly like the backup (it downloads a copy of the current data
+first). After a replace, people who weren't in the current data set their password with *First time login*, and any
+SharePoint / NAS / S3 storage password must be entered again.
 
 ## 5. Schedulers (crons)
 

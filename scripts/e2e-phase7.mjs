@@ -201,6 +201,47 @@ try {
   check("bank number and PAN readable in the export", xe?.acc === "444455556666" && xe?.pan === "ABCDE1234F", JSON.stringify(xe ?? {}).slice(0, 160));
   check("no password hashes, two-step secrets or data key", !ex?.collections?.users?.some((x) => "pw" in x || "mfa" in x) && !("dek" in (ex?.collections?.companies?.[0] ?? { dek: 1 })));
   check("only this company's records", !JSON.stringify(ex).includes("Signup E2E") && ex?.collections?.companies?.length === 1);
+
+  console.log("\n[9b] one-click restore");
+  const rs = (body, who = hrSid) => fetch(`${BASE}/api/company/restore`, { method: "POST", headers: { cookie: who, "content-type": "application/json" }, body: JSON.stringify(body) }).then(async (x) => ({ status: x.status, j: await x.json().catch(() => ({})) }));
+  const restore = async (mode) => {
+    const st = await rs({ step: "start", mode, files: false, company: ex.meta?.company, exportedAt: ex.exportedAt });
+    if (st.status !== 200) return st;
+    for (const [col, docs] of Object.entries(ex.collections)) if (st.j.cols.includes(col)) await rs({ step: "docs", rid: st.j.rid, col, docs });
+    return rs({ step: "finish", rid: st.j.rid });
+  };
+  r = await rs({ step: "start", mode: "merge", files: false }, await sid(oldHr, false));
+  check("restore without two-step login -> 403", r.status === 403, `status ${r.status}`);
+  r = await rs({ step: "start", mode: "merge", files: false }, await sid(oldEmp));
+  check("an employee can't restore", r.status === 401 || r.status === 403, `status ${r.status}`);
+  r = await rs({ step: "docs", rid: "0".repeat(24), col: "users", docs: [] });
+  check("pieces for a restore that wasn't started here are refused", r.status === 404, `status ${r.status}`);
+  const st0 = await rs({ step: "start", mode: "merge", files: false });
+  r = await rs({ step: "docs", rid: st0.j.rid, col: "ratelimits", docs: [{ _id: { $oid: String(new ObjectId()) } }] });
+  check("a collection that isn't company data is refused", r.status === 400, `status ${r.status}`);
+  const auditsBefore = await C("audits").countDocuments({ cid: oldCid });
+  // merge: a deleted employee comes back, encrypted again with the company key
+  await C("users").deleteOne({ _id: oldEmp._id });
+  r = await restore("merge");
+  const back = await C("users").findOne({ _id: oldEmp._id });
+  check("add missing only: the deleted employee is back", r.status === 200 && !!back, JSON.stringify(r.j).slice(0, 200));
+  check("  PAN and bank stored encrypted again (not readable in the database)", !!back && back.acc?.startsWith("v2:") && !back.acc.includes("4444") && back.pan?.startsWith("v2:"), String(back?.acc).slice(0, 30));
+  r = await get(`/api/employees/${oldEmp._id}`, hrSid);
+  check("  and the app reads them", r.j.acc === "444455556666" && r.j.pan === "ABCDE1234F", JSON.stringify({ acc: r.j.acc, pan: r.j.pan }));
+  check("  no password came from the file", !back?.pw);
+  check("  existing people untouched (the restorer still works)", (await get("/api/employees", hrSid)).status === 200);
+  // replace: something added after the backup disappears; the audit log stays; the restorer keeps their sign-in
+  const late = { _id: new ObjectId(), cid: oldCid, email: "late@older-e2e.test", name: "Added Later", role: "emp", active: true, exited: false, tv: 0 };
+  await C("users").insertOne(late);
+  await C("users").updateOne({ _id: oldHr._id }, { $set: { pw: hr.pw } });
+  r = await restore("replace");
+  check("replace everything: finished", r.status === 200 && r.j.mode === "replace", JSON.stringify(r.j).slice(0, 200));
+  check("  a record added after the backup is gone", !(await C("users").findOne({ _id: late._id })));
+  check("  the restorer keeps their password", (await C("users").findOne({ _id: oldHr._id }))?.pw === hr.pw);
+  check("  audit rows are never removed (and the restore is audited)", (await C("audits").countDocuments({ cid: oldCid })) > auditsBefore && !!(await C("audits").findOne({ cid: oldCid, a: "restore" })));
+  check("  the company keeps its own data key", (await C("companies").findOne({ _id: oldCid }))?.dek === oldCo.dek);
+  check("  the other company is untouched", !!(await C("companies").findOne({ _id: co._id })) && !!(await C("users").findOne({ email })));
+  check("  staging is cleaned up (only the unfinished, empty start is left)", (await C("restorestage").countDocuments({ kind: "doc" })) === 0 && (await C("restorestage").countDocuments({ kind: "meta" })) === 1);
   // --- Phase 9: two-step login required for HR, Finance and the owner -----------------------------------------------
   {
     const put = (path, b, cookie) => fetch(BASE + path, { method: "PUT", headers: { "content-type": "application/json", cookie }, body: JSON.stringify(b) });

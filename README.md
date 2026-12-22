@@ -110,9 +110,13 @@ docker run -p 3000:3000 --env-file prod.env layerix-hr
 
 The image runs the standalone server as a non-root user; secrets come from the environment (never baked in). `GET /api/health` is the readiness check (database ping) and `/api/health?live=1` the liveness check. `deploy/k8s/layerix.yaml` has a 2-replica Deployment, Service, disruption budget and the scheduler CronJobs. More than one replica needs nothing extra (no Redis): rate limits, session and device revocation and the company key are shared through MongoDB, and per-server caches last at most 5 to 60 seconds.
 
-## Full export
+## Backup and restore (one click each)
 
-Under HR → Company details → *Your data*, a company-wide administrator can download everything as one gzipped JSON file (readable PAN and bank numbers; needs the full-backup permission and two-step login).
+Under HR → Company details → *Your data* (company-wide HR admin with the full-backup permission, signed in with two-step login):
+
+- **Download full backup**: every record of the company as one gzipped JSON file, with PAN and bank numbers readable. Tick *Include documents and receipts* to add the files kept in Layerix storage. Logins (passwords, two-step keys) and storage passwords are never in a backup.
+- **Restore a backup**: choose the file, then either *Add missing only* (records not here yet are added; nothing is changed) or *Replace everything* (the company's records become the backup's; a copy of the current data is downloaded first; type REPLACE to confirm). Files in the backup can be restored too.
+  The browser sends the file in pieces (Vercel takes about 4.5 MB per request); nothing changes until the last piece, and records are applied in one transaction. People who exist keep their sign-in; others use *First time login*. Audit rows are never removed, and the company keeps its data key.
 
 ## Running it in production
 

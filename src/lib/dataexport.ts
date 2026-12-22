@@ -4,14 +4,29 @@
  * full-backup permission and a two-step session). Never included: password hashes, two-step secrets and recovery codes,
  * storage passwords, data keys. File contents stay in the company's store; the export lists them (storedfiles).
  * Records are MongoDB Extended JSON (relaxed): ids and dates keep their types ({"$oid"}, {"$date"}), so the file can be
- * loaded back with mongoimport or any EJSON reader.
+ * loaded back with mongoimport or any EJSON reader, or with the one-click restore (lib/datarestore.ts).
+ * With `files`, the company's documents and receipts kept in Layerix storage (GridFS) are added under "files", each as
+ * { _id, filename, metadata, data: base64 }. Files in the company's own SharePoint / NAS / bucket stay there.
  */
 import { Readable } from "node:stream";
 import { createGzip } from "node:zlib";
 import mongoose from "mongoose";
 import { dec } from "./crypto";
+import { HttpError } from "./api";
+import { requireHrAdmin } from "./auth";
+import { loadActor } from "./org";
+import { can, hasCompanyWide } from "./permissions";
 
 const EJSON = mongoose.mongo.BSON.EJSON;
+
+/** Full backup and restore: a company-wide HR admin with the full-backup permission, signed in with a two-step code. */
+export async function requireBackupAccess(what = "The full backup") {
+  const u = await requireHrAdmin();
+  const actor = await loadActor(u);
+  if (!can(actor, "data.export_full") || !hasCompanyWide(actor, "data.export_full")) throw new HttpError(403, `${what} needs the full-backup permission`);
+  if (!u.mfaOk) throw new HttpError(403, `${what} needs two-step login. Turn it on under Security, then sign in again with your code.`);
+  return u;
+}
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type A = any;
@@ -29,7 +44,7 @@ function clean(col: string, d: A) {
   return d;
 }
 
-export async function exportCompany(cid: unknown, meta: Record<string, unknown>) {
+export async function exportCompany(cid: unknown, meta: Record<string, unknown>, o: { files?: boolean } = {}) {
   const _id = new mongoose.Types.ObjectId(String(cid));
   const D = mongoose.connection.db!;
   const cols = (await D.listCollections({}, { nameOnly: true }).toArray()).map((c) => c.name)
@@ -46,7 +61,22 @@ export async function exportCompany(cid: unknown, meta: Record<string, unknown>)
       }
       if (!first) yield "]";
     }
-    yield "}}";
+    yield "}";
+    if (o.files) {
+      const bucket = new mongoose.mongo.GridFSBucket(D, { bucketName: "receipts" });
+      yield `,"files":[`;
+      let firstFile = true;
+      for await (const f of bucket.find({ "metadata.cid": _id })) {
+        const chunks: Buffer[] = [];
+        for await (const c of bucket.openDownloadStream(f._id)) chunks.push(c as Buffer);
+        const { cid: _c, ...metadata } = (f.metadata ?? {}) as A;
+        void _c;
+        yield `${firstFile ? "" : ","}${JSON.stringify({ _id: String(f._id), filename: f.filename, metadata, data: Buffer.concat(chunks).toString("base64") })}`;
+        firstFile = false;
+      }
+      yield "]";
+    }
+    yield "}";
   }
   return Readable.toWeb(Readable.from(gen()).pipe(createGzip())) as unknown as ReadableStream<Uint8Array>;
 }

@@ -1,0 +1,197 @@
+/**
+ * One-click restore of a full backup (the file lib/dataexport.ts writes), in two modes:
+ *   replace  the company's records become exactly the backup's (a missing collection in the file means "empty")
+ *   merge    records in the backup that aren't here yet (by id) are added; nothing existing is changed
+ *
+ * The browser unpacks the file and sends it in pieces (Vercel accepts about 4.5 MB per request): start -> docs / file
+ * parts -> finish. Pieces wait in a staging collection, and only `finish` touches the company, records inside one
+ * transaction, so an upload that stops halfway changes nothing.
+ *
+ * Rules that always hold:
+ *   - only collections of company data are written (never phone sessions, rate limits, signups), and every record is
+ *     forced onto THIS company (cid, and the company record's _id), whatever the file says;
+ *   - logins are not in backups: passwords, two-step keys and sign-in counters are never taken from the file. People
+ *     who exist now keep their current sign-in; the others use "First time login" to set a password;
+ *   - the person restoring always keeps their own account;
+ *   - audit rows are never deleted: the backup's are added, and the restore itself is audited;
+ *   - PAN and bank numbers (readable in the file) are encrypted again with this company's key;
+ *   - this company's data key is never replaced.
+ */
+import mongoose from "mongoose";
+import { randomBytes } from "node:crypto";
+import { Readable } from "node:stream";
+import "./models"; // registers every model, so the list of company collections below is complete
+import { HttpError } from "./api";
+import { dec, enc } from "./crypto";
+import { audit } from "./audit";
+import { dropCompanySessions, type SessionUser } from "./auth";
+import { dropGrants } from "./org";
+
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type A = any;
+const { ObjectId } = mongoose.Types;
+const EJSON = mongoose.mongo.BSON.EJSON;
+const STAGE = "restorestage";
+const NEVER = new Set(["devices", "ratelimits", "signups", STAGE]);
+const LOGIN = ["pw", "mfa", "otp", "otpExp", "otpTries", "otpAt", "fails", "lockTo", "tv"];
+const SECRET = ["pan", "acc"]; // users: readable in the backup, encrypted at rest
+export type RestoreMode = "replace" | "merge";
+
+const D = () => mongoose.connection.db!;
+const stage = () => D().collection(STAGE);
+
+/** The collections a backup may write: every model's collection except sessions, limits and staging. */
+export function restorableCollections(): string[] {
+  const names = new Set(Object.values(mongoose.models).map((m) => m.collection.collectionName));
+  return [...names].filter((n) => !NEVER.has(n)).sort();
+}
+
+async function meta(u: SessionUser, rid: string) {
+  const m: A = await stage().findOne({ rid, kind: "meta", cid: new ObjectId(String(u.cid)) });
+  if (!m) throw new HttpError(404, "This restore was not started here, or it expired. Start again.");
+  return m;
+}
+
+let indexed = false;
+export async function startRestore(u: SessionUser, mode: RestoreMode, files: boolean, source: { company?: string; exportedAt?: string }) {
+  if (!indexed) {
+    indexed = true;
+    await stage().createIndex({ at: 1 }, { expireAfterSeconds: 24 * 3600 }).catch(() => { indexed = false; }); // abandoned uploads clean themselves up
+    await stage().createIndex({ rid: 1, kind: 1, col: 1 }).catch(() => { indexed = false; });
+  }
+  const rid = randomBytes(12).toString("hex");
+  await stage().insertOne({ rid, kind: "meta", cid: new ObjectId(String(u.cid)), by: u._id, mode, files, source, at: new Date() });
+  return rid;
+}
+
+export async function stageDocs(u: SessionUser, rid: string, col: string, docs: Record<string, unknown>[]) {
+  await meta(u, rid);
+  if (!restorableCollections().includes(col)) throw new HttpError(400, `"${col}" is not part of a company backup`);
+  if (!docs.length) return 0;
+  const at = new Date();
+  // kept as JSON text: backup records use {"$oid": ...} keys, which MongoDB won't store as field names
+  await stage().insertMany(docs.map((d) => ({ rid, kind: "doc", col, j: JSON.stringify(d), at })));
+  return docs.length;
+}
+
+export async function stageFilePart(u: SessionUser, rid: string, f: { id: string; n: number; parts: number; filename?: string; metadata?: Record<string, unknown>; data: string }) {
+  const m = await meta(u, rid);
+  if (!m.files) throw new HttpError(400, "This restore was started without files");
+  if (!ObjectId.isValid(f.id)) throw new HttpError(400, "Bad file id");
+  await stage().insertOne({ rid, kind: "file", fid: f.id, n: f.n, parts: f.parts, filename: f.filename, metadata: f.metadata, data: Buffer.from(f.data, "base64"), at: new Date() });
+}
+
+/** users: forget sign-in fields, keep PAN / bank encrypted with this company's key. */
+function cleanUser(d: A, cid: unknown) {
+  for (const k of LOGIN) delete d[k];
+  for (const k of SECRET) {
+    if (typeof d[k] !== "string" || !d[k]) continue;
+    const plain = dec(d[k]);
+    // still ciphertext = sealed with a key this server doesn't have: drop it rather than store garbage
+    if (plain === d[k] && d[k].startsWith("v2:")) delete d[k];
+    else d[k] = enc(plain, cid);
+  }
+  return d;
+}
+
+export async function finishRestore(u: SessionUser, rid: string) {
+  const m = await meta(u, rid);
+  const mode: RestoreMode = m.mode;
+  const cid = new ObjectId(String(u.cid));
+  const allowed = restorableCollections();
+
+  // the backup, collection by collection, forced onto this company
+  const byCol = new Map<string, A[]>();
+  for await (const s of stage().find({ rid, kind: "doc" }).project({ col: 1, j: 1 })) {
+    const d: A = EJSON.parse(s.j as string);
+    if (s.col === "companies") d._id = cid; else d.cid = cid;
+    if (s.col === "users") cleanUser(d, cid);
+    const list = byCol.get(s.col as string) ?? [];
+    list.push(d);
+    byCol.set(s.col as string, list);
+  }
+  if (!byCol.get("companies")?.length && !byCol.get("users")?.length) throw new HttpError(400, "The backup has no company or people in it. Nothing was changed.");
+
+  const counts: Record<string, { added: number; removed?: number; skipped?: number }> = {};
+  const session = await mongoose.startSession();
+  try {
+    await session.withTransaction(async () => {
+      for (const k of Object.keys(counts)) delete counts[k]; // a retried transaction starts its counts again
+      for (const col of allowed) {
+        const c = D().collection(col);
+        const docs = byCol.get(col) ?? [];
+        if (col === "companies") {
+          if (mode === "merge" || !docs[0]) { counts[col] = { added: 0, skipped: docs.length }; continue; }
+          const cur: A = await c.findOne({ _id: cid }, { session });
+          const next = { ...docs[0], _id: cid };
+          for (const k of ["dek", "dekOld", "dekAt"]) { delete next[k]; if (cur?.[k] !== undefined) next[k] = cur[k]; } // keep this company's key
+          await c.replaceOne({ _id: cid }, next, { session, upsert: true });
+          counts[col] = { added: 1 };
+          continue;
+        }
+        if (col === "audits" || mode === "merge") {
+          // add what isn't there yet (by id); audit rows are never removed
+          const have = new Set((await c.find({ _id: { $in: docs.map((d) => d._id) } }, { session, projection: { _id: 1 } }).toArray()).map((x) => String(x._id)));
+          let fresh = docs.filter((d) => !have.has(String(d._id)));
+          if (col === "users" && fresh.length) {
+            const taken = new Set((await c.find({ email: { $in: fresh.map((d) => d.email) } }, { session, projection: { email: 1 } }).toArray()).map((x: A) => x.email));
+            fresh = fresh.filter((d) => !taken.has(d.email) && (taken.add(d.email), true)); // same email, different record: keep the current one (and the first in the file)
+          }
+          if (fresh.length) await c.insertMany(fresh, { session });
+          counts[col] = { added: fresh.length, skipped: docs.length - fresh.length };
+          continue;
+        }
+        // replace
+        if (col === "users") {
+          const cur: A[] = await c.find({ cid }, { session }).toArray();
+          const byId = new Map(cur.map((x) => [String(x._id), x])), byMail = new Map(cur.map((x) => [x.email, x]));
+          for (const d of docs) {
+            const was = byId.get(String(d._id)) ?? byMail.get(d.email);
+            if (was) for (const k of LOGIN) if (was[k] !== undefined) d[k] = was[k]; // people who exist now keep their sign-in
+          }
+          const me = cur.find((x) => String(x._id) === String(u._id));
+          if (me && !docs.some((d) => String(d._id) === String(me._id) || d.email === me.email)) docs.push(me); // never lock out the restorer
+          // (if the backup has the restorer's email under another id, that record and its links win; their password
+          // carries over by email, so at worst they sign in again)
+        }
+        const del = await c.deleteMany({ cid }, { session });
+        if (docs.length) await c.insertMany(docs, { session });
+        counts[col] = { added: docs.length, removed: del.deletedCount };
+      }
+    });
+  } catch (e) {
+    if (e instanceof HttpError) throw e;
+    const msg = (e as Error)?.message ?? "";
+    if (/E11000/.test(msg)) throw new HttpError(409, "The backup clashes with records outside this company (a duplicate email or key). Nothing was changed.");
+    throw e;
+  } finally {
+    await session.endSession();
+  }
+
+  // files (outside the transaction: GridFS writes are large); only ones not already here
+  let filesAdded = 0, filesSkipped = 0;
+  if (m.files) {
+    const bucket = new mongoose.mongo.GridFSBucket(D(), { bucketName: "receipts" });
+    const fids: string[] = await stage().distinct("fid", { rid, kind: "file" });
+    for (const fid of fids) {
+      const oid = new ObjectId(fid);
+      if ((await bucket.find({ _id: oid }).limit(1).toArray()).length) { filesSkipped++; continue; }
+      const parts: A[] = await stage().find({ rid, kind: "file", fid }).sort({ n: 1 }).toArray();
+      if (!parts.length || parts.length !== parts[0].parts) { filesSkipped++; continue; } // incomplete upload
+      const body = Buffer.concat(parts.map((p) => Buffer.from(p.data.buffer ?? p.data)));
+      await new Promise<void>((res, rej) => {
+        const up = bucket.openUploadStreamWithId(oid, String(parts[0].filename ?? fid), { metadata: { ...(parts[0].metadata ?? {}), cid } });
+        Readable.from([body]).pipe(up).on("finish", () => res()).on("error", rej);
+      });
+      filesAdded++;
+    }
+  }
+
+  await stage().deleteMany({ rid });
+  dropGrants();
+  dropCompanySessions(cid);
+  const people = counts.users?.added ?? 0;
+  await audit(u, "restore", "company", cid,
+    `Backup restored (${mode === "replace" ? "replace everything" : "add missing only"})${m.source?.exportedAt ? ` from ${String(m.source.exportedAt).slice(0, 10)}` : ""}: ${people} people${m.files ? `, ${filesAdded} files` : ""}`);
+  return { mode, counts, files: m.files ? { added: filesAdded, skipped: filesSkipped } : null };
+}
