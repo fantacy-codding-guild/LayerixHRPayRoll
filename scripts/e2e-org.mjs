@@ -172,6 +172,48 @@ try {
   const sup = await C("users").findOne({ _id: P.supervisor._id });
   r = await call(P.supervisor, "PUT", `/api/employees/${sup._id}`, { name: sup.name, email: sup.email, eid: sup.eid, doj: "2025-01-01", branch: "Bengaluru", dept: "Ops" });
   check("scoped editor can't edit their own record", r.status === 404 || r.status === 403, `status ${r.status}`);
+
+  console.log("\n[7] Employee import creates missing branches and departments");
+  const imp = (u, rows, dryRun) => call(u, "POST", "/api/employees/import", { dryRun, mode: "update", rows: rows.map((x, i) => ({ _row: i + 2, ...x })) });
+  // (a) before the organisation migration: a fresh company with empty name lists
+  const cid2 = new ObjectId();
+  await C("companies").insertOne({ _id: cid2, name: "E2E Import Co", state: "Karnataka", branches: [], departments: [], mail: { invite: false, published: false, approvals: false } });
+  const hr2 = { _id: new ObjectId(), cid: cid2, email: "hr@import-e2e.test", name: "Import HR", role: "hr", active: true, exited: false, tv: 0 };
+  await C("users").insertOne(hr2);
+  const rows2 = [
+    { name: "Imp One", email: "one@import-e2e.test", branch: "Bengaluru HQ", dept: "Engineering", desig: "Engineer" },
+    { name: "Imp Two", email: "two@import-e2e.test", branch: " bengaluru  hq ", dept: "engineering", desig: "Lead" },
+    { name: "Imp Three", email: "three@import-e2e.test", branch: "Mysuru", dept: "Sales" },
+    { name: "Bad Row", email: "not-an-email", branch: "Nowhere", dept: "Ghost" },
+  ];
+  r = await imp(hr2, rows2, true);
+  const addsOf = (x) => Object.fromEntries((x.j.adds ?? []).map((a) => [a.label, [...a.names].sort()]));
+  let ad = addsOf(r);
+  check("check lists the new branches and departments once each, spelling of the first use", r.status === 200 && JSON.stringify(ad.branch) === JSON.stringify(["Bengaluru HQ", "Mysuru"]) && JSON.stringify(ad.department) === JSON.stringify(["Engineering", "Sales"]), JSON.stringify(r.j.adds));
+  check("... not the names that appear only on a row with errors", !JSON.stringify(r.j.adds).includes("Nowhere") && !JSON.stringify(r.j.adds).includes("Ghost"));
+  let co2 = await C("companies").findOne({ _id: cid2 });
+  check("the check writes nothing", co2.branches.length === 0 && co2.departments.length === 0 && !(await C("users").findOne({ email: "one@import-e2e.test" })));
+  r = await imp(hr2, rows2, false);
+  co2 = await C("companies").findOne({ _id: cid2 });
+  check("import adds them to the company's lists", r.status === 200 && JSON.stringify([...co2.branches].sort()) === JSON.stringify(["Bengaluru HQ", "Mysuru"]) && JSON.stringify([...co2.departments].sort()) === JSON.stringify(["Engineering", "Sales"]), JSON.stringify({ b: co2.branches, d: co2.departments }));
+  const two = await C("users").findOne({ email: "two@import-e2e.test" });
+  check("people get the existing spelling", two?.branch === "Bengaluru HQ" && two?.dept === "Engineering" && two?.desig === "Lead", JSON.stringify({ b: two?.branch, d: two?.dept }));
+  check("the import and the new lists are audited", !!(await C("audits").findOne({ cid: cid2, e: "employee", a: "import" })) || !!(await C("audits").findOne({ cid: cid2, sm: /Employee import/ })), "");
+  r = await imp(hr2, rows2, true);
+  check("importing the same file again creates nothing new", r.status === 200 && !(r.j.adds ?? []).length, JSON.stringify(r.j.adds));
+  // (b) after the migration (this suite's company): real Branch / Department records, linked by id
+  await C("companies").updateOne({ _id: cid }, { $unset: { state: 1 } });
+  r = await imp(P.hr, [{ name: "Imp Zero", email: "zero@e2e.test", branch: "Hyderabad" }], false);
+  check("after migration, without a company state: refused with a clear reason", r.status === 400 && /state/i.test(r.j.error ?? ""), JSON.stringify(r.j));
+  await C("companies").updateOne({ _id: cid }, { $set: { state: "Maharashtra" } });
+  r = await imp(P.hr, [{ name: "Imp Four", email: "four@e2e.test", branch: "Chennai", dept: "Support" }, { name: "Imp Five", email: "five@e2e.test", branch: "pune", dept: "sales" }], false);
+  const chennai = await C("branches").findOne({ cid, name: "Chennai" });
+  const support = await C("departments").findOne({ cid, name: "Support" });
+  const four = await C("users").findOne({ email: "four@e2e.test" });
+  check("after migration: a Branch (in the company's state) and a Department record are made", r.status === 200 && chennai?.state === "Maharashtra" && !chennai?.isMain && !!support, JSON.stringify({ s: r.status, adds: r.j.adds, err: r.j.error }));
+  check("  and the person is linked to them by id", !!four && String(four.branchId) === String(chennai?._id) && String(four.deptId) === String(support?._id), JSON.stringify({ b: four?.branchId, d: four?.deptId }));
+  check("  an existing branch isn't made twice (case ignored)", (await C("branches").countDocuments({ cid, name: /^pune$/i })) === 1);
+  check("  the main branch stays the only main branch", (await C("branches").countDocuments({ cid, isMain: true })) === 1);
 } finally {
   console.log(`\n${pass} passed, ${fail} failed`);
   if (!keep) await db.dropDatabase();

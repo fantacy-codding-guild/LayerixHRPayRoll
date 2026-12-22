@@ -7,18 +7,20 @@ import { Badge, Btn, Card, Msg, inputCls } from "./ui";
 export type Field = { key: string; label: string; required?: boolean; aliases?: string[] };
 type Res = { row: number; status: "created" | "updated" | "skipped" | "error"; msg?: string };
 type Parsed = { name: string; headers: string[]; rows: Record<string, string>[] };
+type Add = { label: string; names: string[] }; // e.g. branches / departments the import creates
 
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 export default function ImportWizard({
-  fields, endpoint, extra = {}, sample = {}, templateKeys, templateName, needOne, showMode,
+  fields, endpoint, extra = {}, sample = {}, templateKeys, templateName, templateHref, needOne, showMode,
 }: {
   fields: Field[]; endpoint: string; extra?: object; sample?: Record<string, string>; templateKeys?: string[]; templateName: string;
-  needOne?: string[]; showMode?: boolean;
+  templateHref?: string; needOne?: string[]; showMode?: boolean;
 }) {
   const [file, setFile] = useState<Parsed | null>(null);
   const [map, setMap] = useState<Record<string, string>>({});
   const [res, setRes] = useState<Res[] | null>(null);
+  const [adds, setAdds] = useState<Add[]>([]);
   const [imported, setImported] = useState(false);
   const [mode, setMode] = useState<"update" | "skip">("update");
   const [busy, setBusy] = useState(false);
@@ -89,11 +91,14 @@ export default function ImportWizard({
         })
         .filter(Boolean);
       const all: Res[] = [];
+      const made = new Map<string, Map<string, string>>(); // label -> lower-case name -> name (chunks may repeat a name)
       for (let i = 0; i < payload.length; i += 200) {
-        const j = await api<{ results: Res[] }>(endpoint, "POST", { ...extra, dryRun, mode, rows: payload.slice(i, i + 200) });
+        const j = await api<{ results: Res[]; adds?: Add[] }>(endpoint, "POST", { ...extra, dryRun, mode, rows: payload.slice(i, i + 200) });
         all.push(...j.results);
+        for (const a of j.adds ?? []) { const m = made.get(a.label) ?? new Map(); a.names.forEach((n) => m.set(n.toLowerCase(), n)); made.set(a.label, m); }
       }
       setRes(all);
+      setAdds([...made].map(([label, m]) => ({ label, names: [...m.values()] })));
       setImported(!dryRun);
     } catch (x) { setErr((x as Error).message); }
     setBusy(false);
@@ -107,7 +112,9 @@ export default function ImportWizard({
     <div className="space-y-6">
       <Msg err={err} />
       <Card title="Upload file" subtitle="Excel (.xlsx) or CSV, first row = column headings"
-        right={<button type="button" onClick={template} className="text-sm font-medium text-brand-600 hover:text-brand-700">Download CSV template</button>}>
+        right={templateHref
+          ? <a href={templateHref} className="text-sm font-medium text-brand-600 hover:text-brand-700">Download Excel template</a>
+          : <button type="button" onClick={template} className="text-sm font-medium text-brand-600 hover:text-brand-700">Download CSV template</button>}>
         <label className="flex cursor-pointer flex-col items-center justify-center rounded-lg border-2 border-dashed border-slate-300 bg-slate-50 px-6 py-8 text-center hover:border-brand-400 hover:bg-brand-50/40">
           <span className="text-sm font-medium text-slate-700">{file ? file.name : "Choose a .xlsx or .csv file"}</span>
           <span className="mt-1 text-xs text-slate-500">{file ? `${file.rows.length} rows, ${file.headers.length} columns. Click to choose another.` : "Up to 2000 rows"}</span>
@@ -150,6 +157,13 @@ export default function ImportWizard({
             {count("skipped") > 0 && <Badge tone="slate">Skipped: {count("skipped")}</Badge>}
             <Badge tone={bad.length ? "red" : "slate"}>Rows with errors: {bad.length}</Badge>
           </div>
+          {adds.length > 0 && (
+            <div className="mb-4 rounded-lg border border-accent-100 bg-accent-50 p-3 text-sm text-slate-700">
+              {adds.map((a) => (
+                <p key={a.label}><b>{imported ? "Created" : "Will create"} {a.names.length} new {a.label}{a.names.length === 1 ? "" : a.label.endsWith("ch") ? "es" : "s"}:</b> {a.names.join(", ")}</p>
+              ))}
+            </div>
+          )}
           {bad.length > 0 && (
             <div className="mb-4 max-h-64 overflow-auto rounded-lg border border-slate-200 text-xs">
               <table className="w-full text-left">

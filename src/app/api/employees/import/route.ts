@@ -2,8 +2,12 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { User } from "@/lib/models";
 import { handler, body, ok } from "@/lib/api";
-import { requireHrAdmin } from "@/lib/auth";
+import { requireHr, requireHrAdmin } from "@/lib/auth";
 import { cleanEmp } from "@/lib/import";
+import { createUnits, planUnits } from "@/lib/importunits";
+import { resolveUnitIds } from "@/lib/org";
+import { audit } from "@/lib/audit";
+import { employeeTemplate } from "@/lib/emptemplate";
 
 const bodyZ = z.object({
   dryRun: z.boolean().default(false),
@@ -13,13 +17,32 @@ const bodyZ = z.object({
 
 type Res = { row: number; status: "created" | "updated" | "skipped" | "error"; msg?: string };
 
-// Bulk import. dryRun=true validates everything and writes nothing.
+// The Excel template (all columns, text-formatted number columns, a "How to fill" sheet).
+export const GET = handler(async () => {
+  await requireHr();
+  return new Response(new Uint8Array(await employeeTemplate()), {
+    headers: {
+      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "Content-Disposition": 'attachment; filename="layerix-employees-template.xlsx"',
+      "Cache-Control": "private, no-store",
+    },
+  });
+});
+
+// Bulk import. dryRun=true validates everything and writes nothing. Branches and departments named in the file that
+// don't exist yet are created on the real run (lib/importunits.ts); the check lists them first.
 export const POST = handler(async (req: Request) => {
   const u = await requireHrAdmin();
   const { dryRun, mode, rows } = await body(req, bodyZ);
   await db();
 
   const parsed = rows.map((r, i) => ({ row: Number(r._row) || i + 1, ...cleanEmp(r) }));
+  const named = (k: string) => parsed.flatMap((p) => (p.data?.[k] ? [String(p.data[k])] : []));
+  const plan = await planUnits(u.cid, named("branch"), named("dept"));
+  for (const p of parsed) {
+    if (p.data?.branch) p.data.branch = plan.branch(String(p.data.branch));
+    if (p.data?.dept) p.data.dept = plan.dept(String(p.data.dept));
+  }
   const emails = parsed.flatMap((p) => (p.data ? [p.data.email as string] : []));
   const byEmail = new Map((await User.find({ email: { $in: emails } })).map((e) => [e.email as string, e]));
   const eidOwner = new Map<string, string>(
@@ -56,7 +79,27 @@ export const POST = handler(async (req: Request) => {
     }
   }
 
+  const willUse = new Set(out.filter((r) => r.status === "created" || r.status === "updated").map((r) => r.row));
+  const used = parsed.filter((p) => willUse.has(p.row) && p.data);
+  const usedB = new Set(used.map((p) => String(p.data!.branch ?? "").toLowerCase())), usedD = new Set(used.map((p) => String(p.data!.dept ?? "").toLowerCase()));
+  plan.newBranches = plan.newBranches.filter((n) => usedB.has(n.toLowerCase())); // only for rows that will be saved
+  plan.newDepts = plan.newDepts.filter((n) => usedD.has(n.toLowerCase()));
+  const adds = [{ label: "branch", names: plan.newBranches }, { label: "department", names: plan.newDepts }].filter((a) => a.names.length);
+
   if (!dryRun) {
+    await createUnits(u, plan);
+    // link each person to their branch / department records (after the organisation migration; before it, names only)
+    const ids = new Map<string, { branchId: unknown; deptId: unknown }>();
+    const link = async (data: Record<string, unknown>) => {
+      if (!data.branch && !data.dept) return;
+      const k = `${data.branch ?? ""}|${data.dept ?? ""}`;
+      if (!ids.has(k)) ids.set(k, await resolveUnitIds(u.cid, data.branch as string | undefined, data.dept as string | undefined));
+      const r = ids.get(k)!;
+      if (data.branch && r.branchId) data.branchId = r.branchId;
+      if (data.dept && r.deptId) data.deptId = r.deptId;
+    };
+    for (const x of toUpdate) await link(x.data);
+    for (const x of toCreate) await link(x);
     for (const { doc, data } of toUpdate) {
       const rest = { ...data };
       delete rest.email;
@@ -64,6 +107,7 @@ export const POST = handler(async (req: Request) => {
       await doc.save();
     }
     if (toCreate.length) await User.insertMany(toCreate, { ordered: false });
+    if (toCreate.length || toUpdate.length) await audit(u, "import", "employee", u.cid, `Employee import: ${toCreate.length} added, ${toUpdate.length} updated`);
   }
-  return ok({ results: out.sort((a, b) => a.row - b.row) });
+  return ok({ results: out.sort((a, b) => a.row - b.row), adds });
 });
