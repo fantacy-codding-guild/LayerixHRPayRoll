@@ -26,7 +26,7 @@ export async function slipPdf(s: R, e: R, c: R, ytd: R, logoBytes?: Uint8Array |
 
   const L = 24, W = PW - 48, RH = 14;
   // shaded bands: the company's brand colour (Phase 7.5) mixed 90% with white; the default teal gives the old tint
-  const hex = /^#[0-9a-f]{6}$/i.test(String(c.brandColor ?? "")) ? String(c.brandColor) : "#005F6A";
+  const hex = /^#[0-9a-f]{6}$/i.test(String(c.brandColor ?? "")) ? String(c.brandColor) : "#014098";
   const [sr, sg, sb] = [1, 3, 5].map((i) => (parseInt(hex.slice(i, i + 2), 16) + (255 - parseInt(hex.slice(i, i + 2), 16)) * 0.9) / 255);
   const ink = rgb(0, 0, 0), line = rgb(0.25, 0.25, 0.25), shade = rgb(sr, sg, sb), grey = rgb(0.38, 0.38, 0.38);
   let y = PH - 24; // top edge of the next row, moves downward

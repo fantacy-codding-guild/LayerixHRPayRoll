@@ -46,7 +46,7 @@ export async function reportError(err: unknown, where: string, extra: Record<str
     console.error(JSON.stringify({ level: "error", at: new Date().toISOString(), ref, where, name: e?.name, code: e?.code, digest: e?.digest, msg, stack, ...extra, version: process.env.APP_VERSION }));
     const url = process.env.ALERT_WEBHOOK_URL;
     if (url && allowAlert(`${where}|${e?.name}|${msg.slice(0, 120)}`)) {
-      const text = `Mayura error ${ref} in ${where}: ${e?.name ?? "Error"}: ${msg.slice(0, 300)}`;
+      const text = `Layerix error ${ref} in ${where}: ${e?.name ?? "Error"}: ${msg.slice(0, 300)}`;
       // "text" works for Slack and Google Chat, "content" for Discord; Teams workflows read "text"
       await fetch(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ text, content: text }), signal: AbortSignal.timeout(4000) }).catch(() => {});
     }

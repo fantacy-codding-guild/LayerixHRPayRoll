@@ -62,7 +62,7 @@ Before first use on a database that already has data, turn on per-company keys o
 ## 3. Incidents
 
 **Severity.** S1: payroll or payments wrong, data exposed, or app down on a pay day. S2: one feature broken for many
-companies. S3: one company, or a workaround exists.
+people. S3: a few people, or a workaround exists.
 
 1. **See it.** Server errors are logged as JSON with a `ref` code, and the user sees the same code
    ("Server error (ref ABC123)"). With `ALERT_WEBHOOK_URL` set (Slack, Teams or Google Chat incoming webhook), the
@@ -70,27 +70,21 @@ companies. S3: one company, or a workaround exists.
    user for the ref, then search the logs for it.
 2. **Contain.**
    - A bad release: roll back to the previous image tag (`kubectl rollout undo deployment/layerix-hr`).
-   - Someone abusing one company: suspend it in `/platform` (operator log keeps the reason).
    - A stolen session or phone: the person changes their password (every other web session and phone is signed out),
      or signs the phone out under Security → Devices. If they can't, HR deactivates the account until it's sorted.
    - Payments: do not mark a batch paid while anything is in doubt. Batches need two people and a code session.
 3. **Data exposure** (PAN, bank, salary seen by someone who shouldn't): note what, whose, when and how. Under India's
-   DPDP Act, tell the affected company (they are the data fiduciary) without delay, so they can inform the Data
-   Protection Board and the people affected. Keep the audit and operator logs. Rotate any key that may have leaked
+   DPDP Act, Layerix is the data fiduciary: inform the Data Protection Board and the people affected without delay.
+   Keep the audit log. Rotate any key that may have leaked
    (section 2).
 4. **Fix and test** on a copy (`_e2e` database). Release with a new version tag.
 5. **Write it up** within a week: timeline, cause, fix, and what stops it happening again.
 
-## 4. A company asks to leave or to be deleted
+## 4. Keeping records
 
-1. Their company-wide administrator downloads the export (needs two-step login), then asks for deletion under
-   HR → Company details. Every administrator is emailed. Deletion waits 30 days and can be cancelled until then.
-2. If a tax authority, court or auditor needs their records kept, the operator puts a **legal hold** on the company in
-   `/platform`. Deletion can't run while the hold is on. Release it when the matter closes.
-3. After 30 days, `/api/cron/purge` (daily) deletes everything, including the company's data key, so nothing left in
-   a backup can be read either. Files in their own SharePoint, NAS or bucket stay with them.
-4. Payroll records may have to be kept for years under labour and tax law. Tell them to keep their export. Confirm
-   the period with your CA.
+Payroll records may have to be kept for years under labour and tax law (confirm the period with your CA). There is no
+company deletion in this install. Download the full export (HR → Company details → *Your data*) regularly as an extra
+copy, and keep it somewhere safe: it contains readable PAN and bank numbers.
 
 ## 5. Schedulers (crons)
 
@@ -101,8 +95,6 @@ that can send a POST works.
 |---|---|---|
 | `POST /api/cron/payouts` | Hourly | No payout-day reminders. Payments still work. |
 | `POST /api/cron/escalate` | Daily | Overdue approvals aren't moved up. |
-| `POST /api/cron/usage` | Daily | Seat counts for billing go stale. |
-| `POST /api/cron/purge` | Daily | Due deletions wait. Nothing is lost. |
 | `POST /api/cron/cleanup` | Daily | GPS coordinates stay past their retention, and unused phones stay signed in. Fix within days: the retention promise is part of the consent notice. |
 
 Check a job by calling it once by hand with the secret. It returns what it did.
@@ -127,9 +119,8 @@ Check a job by calling it once by hand with the secret. It returns what it did.
 4. Roll out. Kubernetes keeps one replica up (disruption budget). Watch `/api/health` and the alert channel for 30 minutes.
 5. Never release on the 1st, the 5th, the 20th or the last working day of a month (payroll and payout days).
 
-## 8. Beta with the first companies
+## 8. Going live at Layerix
 
-- Pick two or three friendly companies with fewer than 50 people, ideally in different states (PT rules differ).
-- Run their first payroll **alongside** their old method and compare every payslip before anything is paid.
-- Ask them to report problems with the ref code from any error message.
-- Weekly: read the alert channel, the platform console (seats, suspended companies) and their feedback; fix S1/S2 first.
+- Run the first payroll **alongside** the old method and compare every payslip before anything is paid.
+- Ask people to report problems with the ref code from any error message.
+- Weekly: read the alert channel and feedback; fix S1/S2 first.

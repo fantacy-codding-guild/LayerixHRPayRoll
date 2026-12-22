@@ -15,7 +15,7 @@ const EJSON = mongoose.mongo.BSON.EJSON;
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type A = any;
-const SKIP = new Set(["platformaudits", "ratelimits", "signups"]);
+const SKIP = new Set(["ratelimits", "signups"]);
 const DROP: Record<string, string[]> = {
   users: ["pw", "mfa", "otp", "otpExp", "otpTries", "otpAt", "fails", "lockTo", "tv"],
   storageconfigs: ["secret"],

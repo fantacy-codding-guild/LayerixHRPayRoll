@@ -39,9 +39,6 @@ jobs:
       COOKIE_INSECURE: "1"
       ALLOW_PRIVATE_STORAGE: "true"
       CRON_SECRET: e2e-cron-secret
-      SIGNUP_OPEN: "true"
-      TURNSTILE_SECRET_KEY: 1x0000000000000000000000000000000AA
-      PLATFORM_ADMINS: ops@platform-e2e.test
       COMPANY_KEYS: "on"
     steps:
       - uses: actions/checkout@v4

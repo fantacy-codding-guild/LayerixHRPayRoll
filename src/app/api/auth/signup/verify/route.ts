@@ -11,7 +11,7 @@ import { ipOf, limited } from "@/lib/ratelimit";
 import { dropSignupNonce, signupGate, signupNonceHash } from "@/lib/signup";
 import { audit } from "@/lib/audit";
 
-// Step 2 of signup: the emailed code proves the inbox; only now are the company and its first HR admin created.
+// Step 2 of first-time setup: the emailed code proves the inbox; only now are the company and its first HR admin created.
 export const POST = handler(async (req: Request) => {
   if (await limited(`signup-verify:${ipOf(req)}`, 30, 10 * 60_000)) throw new HttpError(429, "Too many attempts. Try again in a few minutes.");
   const { email, otp } = await body(req, z.object({ email: emailZ, otp: z.string().regex(/^\d{6}$/, "Enter the 6-digit code") }));
@@ -32,6 +32,8 @@ export const POST = handler(async (req: Request) => {
   const del = await Signup.deleteOne({ _id: s._id });
   if (!del.deletedCount) throw new HttpError(409, "This signup was already completed. Sign in.");
   if (await User.exists({ email })) throw new HttpError(409, "This email already has an account. Sign in.");
+  // single-company install: never a second company, even if two setups were started at once
+  if (await Company.exists({})) throw new HttpError(409, "Layerix is already set up. Sign in.");
   const c = await Company.create({ ...s.co, mail: { invite: true, published: true, approvals: true } });
   await ensureKey(c._id); // its own data key before anything encrypted is written
   const u = await User.create({ cid: c._id, email, role: "hr", name: s.hrName, active: true, pw: s.pw, tv: 0 });

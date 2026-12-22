@@ -53,9 +53,8 @@ export async function getUser(): Promise<SessionUser | null> {
     await db();
     const u = await User.findById(payload.sub).select("cid role name email active exited tv dept branch mscope bscope fin seeSal mgr branchId deptId teamId").lean();
     if (payload.p) return null; // a two-step ticket is never a session
-    // a company suspended by the platform (Phase 7.8) has no working sessions
-    const co = u ? await Company.findById(u.cid).select("suspended mfaRequired").lean<{ suspended?: { at?: Date }; mfaRequired?: boolean }>() : null;
-    const ok = u && !co?.suspended?.at && u.active && !u.exited && (u.tv ?? 0) === ((payload.tv as number) ?? 0);
+    const co = u ? await Company.findById(u.cid).select("mfaRequired").lean<{ mfaRequired?: boolean }>() : null;
+    const ok = u && u.active && !u.exited && (u.tv ?? 0) === ((payload.tv as number) ?? 0);
     // a phone's access token (Phase 8.1) dies with its device: revocation reaches every server within the 5 s cache
     const live = !payload.did || (await deviceLive(String(payload.did)));
     // Phase 9: where the company requires it, staff without a two-step session may only set two-step login up

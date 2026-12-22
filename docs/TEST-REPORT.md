@@ -1,4 +1,7 @@
-# Mayura HR & Payroll: full test report
+# Layerix HR & Payroll: full test report
+
+> This run was made on the multi-company version this install was copied from, before signup, the platform console,
+> billing and company deletion were removed. Re-run the suites (section 6) for the standalone Layerix version.
 
 **Version:** 0.10.0 · **Date:** 22 December 2026 · **Result: all checks pass**
 
@@ -29,7 +32,7 @@ and schedulers switched on.
 | `expenses` | Claims, receipts, line-by-line approval, partial amounts, duplicate bill detection, team spend | 47 / 47 |
 | `payables` | Ledger: salary and claims apart, paid vs pending vs cancelled, nothing paid twice | 64 / 64 |
 | `payouts` | Payout calendar, pay groups, cut-off, reminders, bank-file formats, result upload, two-person release above a limit | 63 / 63 |
-| `storage` | Mayura storage, own NAS (WebDAV), S3, switching back and forth; private-network addresses blocked | 33 / 33 |
+| `storage` | Layerix storage, own NAS (WebDAV), S3, switching back and forth; private-network addresses blocked | 33 / 33 |
 | `pt` | Professional tax by branch state, half-yearly and annual states, Maharashtra by gender | 22 / 22 |
 | `phase5` | Pre-payroll check, LWF, EPFO admin and EDLI, revisions and arrears, full and final, bonus, gratuity, TDS, weekly and 15-day periods, documents | 64 / 64 |
 | `phase6` | Branch HR to Finance: submit, confirm, return, reopen, notices | 50 / 50 |
@@ -55,13 +58,13 @@ Payroll maths with fixed expected payslips, professional tax per state, leap yea
 
 ## 5. Not covered by automated tests
 
-These need people (see `docs/LAUNCH-CHECKLIST.md`):
+These need people:
 
 - a penetration test by an outside firm;
 - a restore drill on a paid backup;
 - real bank files from your bank;
 - CA sign-off on statutory values (marked `CA-CONFIRM` in the code);
-- a beta run with real companies;
+- a parallel payroll run at Layerix;
 - the phone app itself (only its server side is tested here).
 
 ## 6. How to repeat this run
@@ -70,8 +73,7 @@ These need people (see `docs/LAUNCH-CHECKLIST.md`):
 npm test && npx tsc --noEmit && npx eslint . && npx next build
 # then, for each suite, on a fresh server against a database whose name ends in _e2e:
 MONGODB_URI=<…/payroll_e2e> CRON_SECRET=e2e-cron-secret COOKIE_INSECURE=1 ALLOW_PRIVATE_STORAGE=true \
-  SIGNUP_OPEN=true TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA \
-  PLATFORM_ADMINS=ops@platform-e2e.test COMPANY_KEYS=on RESEND_API_KEY= npx next start -p 3100
+  COMPANY_KEYS=on RESEND_API_KEY= npx next start -p 3100
 E2E_MONGODB_URI=<same> npm run e2e:<suite>
 ```
 

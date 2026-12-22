@@ -74,4 +74,4 @@ spec:
             - name: cron
               image: curlimages/curl:8.11.1
               envFrom: [{ secretRef: { name: layerix-env } }]
-              command: ["sh", "-c", 'for r in escalate usage cleanup purge; do curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" http://layerix-hr/api/cron/$r || exit 1; done']
+              command: ["sh", "-c", 'for r in escalate cleanup; do curl -fsS -X POST -H "Authorization: Bearer $CRON_SECRET" http://layerix-hr/api/cron/$r || exit 1; done']

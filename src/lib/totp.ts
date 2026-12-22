@@ -59,7 +59,7 @@ export function verifyCode(secret: string, code: string, after = -1, now = Date.
 }
 
 /** otpauth:// link: tapping it on a phone opens the authenticator app with the key filled in. */
-export const otpauthUri = (secret: string, account: string, issuer = "Mayura Payroll") =>
+export const otpauthUri = (secret: string, account: string, issuer = "Layerix Payroll") =>
   `otpauth://totp/${encodeURIComponent(issuer)}:${encodeURIComponent(account)}?secret=${secret}&issuer=${encodeURIComponent(issuer)}&algorithm=SHA1&digits=6&period=30`;
 
 /** 10 one-time recovery codes like "7K4P-2QXM" (shown once; only their hashes are stored). */

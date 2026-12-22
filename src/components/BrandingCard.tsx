@@ -4,7 +4,7 @@ import { api } from "@/lib/client";
 import { Btn, Card, Msg } from "./ui";
 
 type B = { name: string; color: string; custom: boolean; logo: string | null };
-const DEFAULT = "#005F6A";
+const DEFAULT = "#014098";
 const HEX = /^#[0-9a-f]{6}$/i;
 
 // white-text contrast, same formula as the server (lib/brand.ts)
@@ -70,7 +70,7 @@ export function BrandingCard() {
             <span className="rounded-lg px-4 py-2 text-sm font-semibold text-white" style={{ background: valid ? color : DEFAULT }}>Email button</span>
             <span className="rounded px-3 py-1 text-xs font-semibold text-slate-800" style={{ background: valid ? mix(color) : mix(DEFAULT) }}>PAYSLIP BAND</span>
           </div>
-          {!valid && <p className="mt-2 text-xs text-red-600">Use a colour code like #005F6A.</p>}
+          {!valid && <p className="mt-2 text-xs text-red-600">Use a colour code like #014098.</p>}
           {low && <p className="mt-2 text-xs text-amber-700">White text on this colour is hard to read{contrast(color) < 3 ? ", so it can't be saved. Pick a darker shade." : ". A darker shade reads better."}</p>}
           <div className="mt-3 flex flex-wrap gap-2">
             <Btn type="button" disabled={busy || !valid || contrast(color) < 3 || color.toUpperCase() === b?.color.toUpperCase()} onClick={() => run(() => api("/api/company/brand", "PUT", { color }), "Colour saved.")}>Save colour</Btn>

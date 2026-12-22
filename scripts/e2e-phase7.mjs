@@ -1,9 +1,9 @@
-// End-to-end check of Phase 7 (so far): email-verified signup with CAPTCHA (7.3) and per-company data keys (7.4).
+// End-to-end check of first-time setup (email-verified, closed once the company exists), data keys, branding, the
+// full export and required two-step login.
 //
-//   1. build, then start the app on the test database with mail off, open signup and Cloudflare's always-pass test key:
-//        MONGODB_URI=<.../payroll_e2e> RESEND_API_KEY= COOKIE_INSECURE=1 SIGNUP_OPEN=true \
-//          TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA PLATFORM_ADMINS=ops@platform-e2e.test \
-//          CRON_SECRET=e2e-cron-secret COMPANY_KEYS=on npx next start -p 3100
+//   1. build, then start the app on the test database with mail off:
+//        MONGODB_URI=<.../payroll_e2e> RESEND_API_KEY= COOKIE_INSECURE=1 CRON_SECRET=e2e-cron-secret COMPANY_KEYS=on \
+//          npx next start -p 3100
 //   2. E2E_MONGODB_URI=<.../payroll_e2e> npm run e2e:phase7          (add -- --keep to leave the test data)
 //
 // The emailed code is unknown to the test, so it writes the hash of a known code into the pending signup (same HMAC as
@@ -44,27 +44,22 @@ const secret = new TextEncoder().encode(process.env.JWT_SECRET);
 let n = 0;
 const sid = async (u, mfa = true) => `sid=${await new SignJWT({ tv: 0, n: n++, ...(mfa ? { mfa: true } : {}) }).setProtectedHeader({ alg: "HS256" }).setSubject(String(u._id)).setExpirationTime("1h").sign(secret)}`;
 
-// an existing company with an older-format (DATA_KEY) bank number, no company key yet
+// people of an older-format company (DATA_KEY bank number, no company key yet); the company record itself is added
+// after first-time setup, which only works on a database with no company
 const oldCid = new ObjectId();
-await C("companies").insertOne({ _id: oldCid, name: "E2E Older Co", orgV2: false, weeklyOff: [0], mail: { invite: false, published: false, approvals: false } });
 const oldHr = { _id: new ObjectId(), cid: oldCid, email: "hr@older-e2e.test", name: "Older HR", role: "hr", active: true, exited: false, tv: 0 };
-const ops = { _id: new ObjectId(), cid: oldCid, email: "ops@platform-e2e.test", name: "Platform Ops", role: "hr", active: true, exited: false, tv: 0 };
 const oldEmp = { _id: new ObjectId(), cid: oldCid, email: "emp@older-e2e.test", name: "Older Emp", eid: "OLD1", role: "emp", active: true, exited: false, tv: 0,
   basic: 20000, hra: 8000, doj: "2025-01-01", bank: "SBI", ifsc: "SBIN0000001", acc: enc("111122223333"), pan: enc("ABCDE1234F") };
-await C("users").insertMany([oldHr, oldEmp, ops]);
+await C("users").insertMany([oldHr, oldEmp]);
 
-const form = (email, extra = {}) => ({ name: "Signup E2E Pvt Ltd", hrName: "Asha Signup", email, password: "Str0ng-Passw0rd!", state: "Karnataka", captcha: "XXXX.DUMMY.TOKEN.XXXX", ...extra });
+const form = (email, extra = {}) => ({ name: "Signup E2E Pvt Ltd", hrName: "Asha Signup", email, password: "Str0ng-Passw0rd!", state: "Karnataka", ...extra });
 
 try {
-  console.log("\n[1] signup gate");
+  console.log("\n[1] first-time setup is open on an empty database");
   let r = await get("/api/auth/signup");
-  check("open with SIGNUP_OPEN=true and a CAPTCHA configured", r.status === 200 && r.j.open === true && r.j.captcha === true, JSON.stringify(r.j));
+  check("open while there is no company", r.status === 200 && r.j.open === true, JSON.stringify(r.j));
 
   console.log("\n[2] step 1: refusals");
-  r = await post("/api/auth/signup", form("a@signup-e2e.test", { captcha: undefined }));
-  check("no CAPTCHA token -> 400", r.status === 400, JSON.stringify(r.j));
-  r = await post("/api/auth/signup", form("someone@mailinator.com"));
-  check("disposable inbox -> 400", r.status === 400 && /temporary/i.test(r.j.error ?? ""), JSON.stringify(r.j));
   const ip = "203.0.113.200";
   const burst = [];
   for (let i = 0; i < 6; i++) burst.push((await post("/api/auth/signup", form("bogus"), { ip })).status);
@@ -107,6 +102,15 @@ try {
   r = await get("/api/company", cookie);
   check("company settings don't include the key", r.status !== 200 || !JSON.stringify(r.j).includes(co.dek), `status ${r.status}`);
   check("audit row written", !!(await C("audits").findOne({ cid: co._id, act: "signup" })) || !!(await C("audits").findOne({ cid: co._id })));
+
+  console.log("\n[4b] setup closes once the company exists");
+  r = await get("/api/auth/signup");
+  check("closed", r.status === 200 && r.j.open === false, JSON.stringify(r.j));
+  r = await post("/api/auth/signup", form("second@signup-e2e.test"));
+  check("a second company can't be started -> 403", r.status === 403, JSON.stringify(r.j));
+  check("still exactly one company", (await C("companies").countDocuments()) === 1);
+  // the older-format company (inserted directly: it stands for data written before company keys existed)
+  await C("companies").insertOne({ _id: oldCid, name: "E2E Older Co", orgV2: false, weeklyOff: [0], mail: { invite: false, published: false, approvals: false } });
 
   console.log("\n[5] data keys: an older company gets a key at sign-in, new writes use it, old values still read");
   const hrSid = await sid(oldHr);
@@ -158,7 +162,7 @@ try {
     return { status: r.status, j: await r.json().catch(() => ({})) };
   };
   r = await get("/api/company/brand", cookie);
-  check("a new company starts with no logo and the default colour", r.status === 200 && r.j.logo === null && r.j.color === "#005F6A" && r.j.custom === false, JSON.stringify(r.j));
+  check("a new company starts with no logo and the default colour", r.status === 200 && r.j.logo === null && r.j.color === "#014098" && r.j.custom === false, JSON.stringify(r.j));
   r = await up(cookie, Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"/>'), "x.svg", "image/svg+xml");
   check("SVG refused", r.status === 400, JSON.stringify(r.j));
   r = await up(cookie, Buffer.concat([png(64, 32).subarray(0, 16), Buffer.from("not really an image")]), "x.png", "image/png");
@@ -186,44 +190,7 @@ try {
   r = await fetch(`${BASE}/api/company/brand`, { method: "DELETE", headers: { cookie } });
   check("logo removed", r.status === 200 && !(await C("logos").findOne({ cid: co._id })) && !(await C("companies").findOne({ _id: co._id })).logoAt);
 
-  console.log("\n[9] platform console (7.8)");
-  const opsSid = await sid(ops);
-  r = await get("/api/platform/companies", hrSid);
-  check("an ordinary HR admin gets 404", r.status === 404, `status ${r.status}`);
-  r = await get("/api/platform/companies", await sid(ops, false));
-  check("an operator without two-step login gets 403", r.status === 403, `status ${r.status}`);
-  r = await get("/api/platform/companies", opsSid);
-  const rowNew = r.j.rows?.find((x) => x.id === String(co._id));
-  check("operator sees every company with sizes", r.status === 200 && r.j.rows.length === 2 && rowNew?.contact === email, JSON.stringify(r.j).slice(0, 200));
-  const rowOld = r.j.rows?.find((x) => x.id === String(oldCid));
-  check("seats counted on the server (1 employee each; admins aren't seats)", rowOld?.seats === 1 && rowNew?.seats === 1, JSON.stringify({ old: rowOld?.seats, new: rowNew?.seats }));
-  check("this month's usage recorded", !!(await C("usages").findOne({ cid: oldCid, seats: 1 })));
-  check("... and no employee data", !/444455556666|ABCDE1234F|"pan"|"acc"/.test(JSON.stringify(r.j)));
-  check("the view is logged", !!(await C("platformaudits").findOne({ act: "list", email: ops.email })));
-  const pf = (id, body, who = opsSid) => fetch(`${BASE}/api/platform/companies/${id}`, { method: "POST", headers: { cookie: who, "content-type": "application/json" }, body: JSON.stringify(body) });
-  r = await pf(co._id, { action: "suspend", reason: "no" });
-  check("suspend needs a real reason", r.status === 400);
-  r = await pf(oldCid, { action: "suspend", reason: "testing self" });
-  check("an operator can't suspend their own company", r.status === 400);
-  r = await pf(co._id, { action: "suspend", reason: "Unpaid invoice (e2e)" }, hrSid);
-  check("an ordinary HR admin can't suspend anyone", r.status === 404);
-  r = await pf(co._id, { action: "suspend", reason: "Unpaid invoice (e2e)" });
-  check("operator suspends the company", r.status === 200);
-  const hrDoc = await C("users").findOne({ email });
-  r = await get("/api/company/brand", await sid(hrDoc));
-  check("its people are signed out", r.status === 401, `status ${r.status}`);
-  r = await post("/api/auth/login", { email, password: "Str0ng-Passw0rd!" });
-  check("signing in says the account is suspended", r.status === 403 && /suspended/i.test(r.j.error ?? ""), JSON.stringify(r.j));
-  r = await post("/api/auth/login", { email, password: "wrong-password-1" });
-  check("... but only after the right password (wrong one: the usual 401)", r.status === 401);
-  check("the company's own audit log shows it", !!(await C("audits").findOne({ cid: co._id, a: "suspend", bn: /Platform support/ })));
-  r = await pf(co._id, { action: "resume", reason: "Paid (e2e)" });
-  r = await get("/api/company/brand", await sid(hrDoc));
-  check("resumed: they can work again", r.status === 200, `status ${r.status}`);
-  r = await pf(co._id, { action: "purge", reason: "should not work" });
-  check("an operator can't delete a company that didn't ask", r.status === 409);
-
-  console.log("\n[10] export and deletion (7.9)");
+  console.log("\n[9] full export");
   let er = await fetch(BASE + "/api/company/export", { headers: { cookie: await sid(oldHr, false) } });
   check("export without two-step login -> 403", er.status === 403, `status ${er.status}`);
   er = await fetch(BASE + "/api/company/export", { headers: { cookie: hrSid } });
@@ -234,20 +201,6 @@ try {
   check("bank number and PAN readable in the export", xe?.acc === "444455556666" && xe?.pan === "ABCDE1234F", JSON.stringify(xe ?? {}).slice(0, 160));
   check("no password hashes, two-step secrets or data key", !ex?.collections?.users?.some((x) => "pw" in x || "mfa" in x) && !("dek" in (ex?.collections?.companies?.[0] ?? { dek: 1 })));
   check("only this company's records", !JSON.stringify(ex).includes("Signup E2E") && ex?.collections?.companies?.length === 1);
-  const del = (method, body, who) => fetch(`${BASE}/api/company/deletion`, { method, headers: { cookie: who, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
-  const newSid = await sid(hrDoc);
-  r = await del("POST", { confirm: "Wrong name" }, newSid);
-  check("deletion needs the exact company name", r.status === 400);
-  r = await del("POST", { confirm: "signup e2e pvt ltd" }, await sid(hrDoc, false));
-  check("deletion needs two-step login", r.status === 403);
-  r = await del("POST", { confirm: "signup e2e pvt ltd" }, newSid);
-  const dj = await r.json().catch(() => ({}));
-  const days = (new Date(dj.due) - Date.now()) / 86400e3;
-  check("deletion scheduled 30 days out", r.status === 200 && days > 29.9 && days < 30.1, JSON.stringify(dj));
-  r = await del("POST", { confirm: "signup e2e pvt ltd" }, newSid);
-  check("asking twice -> 409", r.status === 409);
-  r = await del("DELETE", null, newSid);
-  check("cancelled", r.status === 200 && !(await C("companies").findOne({ _id: co._id })).deletion);
   // --- Phase 9: two-step login required for HR, Finance and the owner -----------------------------------------------
   {
     const put = (path, b, cookie) => fetch(BASE + path, { method: "PUT", headers: { "content-type": "application/json", cookie }, body: JSON.stringify(b) });
@@ -272,30 +225,6 @@ try {
     check("made optional again: HR without a code works", x.status === 200 && g.status === 200, `status ${x.status}/${g.status}`);
   }
 
-  r = await pf(co._id, { action: "hold", reason: "Tax inquiry (e2e)" });
-  check("operator puts the company on legal hold", r.status === 200);
-  r = await del("POST", { confirm: "Signup E2E Pvt Ltd" }, newSid);
-  check("on legal hold: deletion can't be scheduled", r.status === 409, `status ${r.status}`);
-  await C("companies").updateOne({ _id: co._id }, { $set: { deletion: { at: new Date(), bn: "x", due: new Date(Date.now() - 1000) } } });
-  r = await pf(co._id, { action: "purge", reason: "Should be blocked by the hold" });
-  check("on legal hold: a due deletion is blocked too", r.status === 409, `status ${r.status}`);
-  await C("companies").updateOne({ _id: co._id }, { $unset: { deletion: 1 } });
-  r = await pf(co._id, { action: "release", reason: "Inquiry closed (e2e)" });
-  check("hold released", r.status === 200 && !(await C("companies").findOne({ _id: co._id })).legalHold);
-  await del("POST", { confirm: "Signup E2E Pvt Ltd" }, newSid);
-  await C("companies").updateOne({ _id: co._id }, { $set: { "deletion.due": new Date(Date.now() - 1000) } });
-  await C("logos").insertOne({ cid: co._id, type: "image/png", data: png(64, 32) });
-  r = await fetch(BASE + "/api/cron/purge", { method: "POST" });
-  check("purge scheduler needs the cron secret", r.status === 401 || r.status === 503, `status ${r.status}`);
-  r = await pf(co._id, { action: "purge", reason: "Their 30 days are over (e2e)" });
-  const pj = await r.json().catch(() => ({}));
-  check("operator deletes the company once it is due", r.status === 200 && pj.counts?.companies === 1, JSON.stringify(pj));
-  const left = await Promise.all(["users", "logos", "audits", "companies"].map((c) => C(c).countDocuments(c === "companies" ? { _id: co._id } : { cid: co._id })));
-  check("nothing of it is left (people, logo, audit log, company and its key)", left.every((x) => x === 0), left.join(","));
-  check("the other company is untouched", !!(await C("companies").findOne({ _id: oldCid })) && (await C("users").countDocuments({ cid: oldCid })) === 3);
-  check("the operator log keeps the deletion", !!(await C("platformaudits").findOne({ act: "purge", cid: co._id })));
-  r = await fetch(BASE + "/api/cron/purge", { method: "POST", headers: { authorization: "Bearer e2e-cron-secret" } });
-  check("purge scheduler runs with the secret (nothing left to do)", r.status === 200 && (await r.json()).purged === 0);
 } finally {
   console.log(`\n${pass} passed, ${fail} failed`);
   if (!keep) await db.dropDatabase();

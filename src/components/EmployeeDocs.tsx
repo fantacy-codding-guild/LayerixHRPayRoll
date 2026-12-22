@@ -10,7 +10,7 @@ import { useApi, useSubmit, type Any } from "./hooks";
 // One employee's document folder: checklist, upload (drag and drop), verify / reject, remove.
 // Used by HR (employee page, Documents), Finance (view) and the employee themself (My documents).
 
-const STORE: Record<string, string> = { layerix: "Mayura storage", m365: "your SharePoint site", webdav: "your NAS", s3: "your S3 bucket" };
+const STORE: Record<string, string> = { layerix: "Layerix storage", m365: "your SharePoint site", webdav: "your NAS", s3: "your S3 bucket" };
 const size = (b = 0) => (b > 1024 ** 2 ? `${(b / 1024 ** 2).toFixed(1)} MB` : `${Math.ceil(b / 1024)} KB`);
 const ST: Record<string, { tone: "green" | "gold" | "red" | "slate"; l: string }> = {
   verified: { tone: "green", l: "Verified" }, submitted: { tone: "gold", l: "Waiting for HR" }, rejected: { tone: "red", l: "Rejected" }, missing: { tone: "slate", l: "Missing" },

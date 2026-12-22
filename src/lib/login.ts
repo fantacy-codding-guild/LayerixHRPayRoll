@@ -1,4 +1,4 @@
-import { Company, User } from "./models";
+import { User } from "./models";
 import { HttpError } from "./api";
 import { hashPw, verifyPw } from "./password";
 
@@ -21,8 +21,6 @@ export async function passwordCheck(email: string, password: string) {
     }
     throw new HttpError(401, LOGIN_FAILED);
   }
-  // the password was right, so saying why is safe: the company was suspended by the platform (Phase 7.8)
-  if (await Company.exists({ _id: u.cid, "suspended.at": { $exists: true } })) throw new HttpError(403, "This company's account is suspended. Contact support.");
   if (u.fails || v.rehash) { u.fails = 0; if (v.rehash) u.pw = await hashPw(password); await u.save(); }
   return u;
 }

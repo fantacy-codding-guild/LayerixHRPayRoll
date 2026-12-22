@@ -78,7 +78,7 @@ export default function Page() {
       {tab === "Email" && (
         <Card title="Email" subtitle="Sent through Resend. The free Resend plan allows about 100 emails a day, so a payslip-published email to a large team may not fit.">
           <div className="grid gap-4 sm:grid-cols-2">
-            <Input label="Sender name" value={mail.fromName ?? ""} onChange={(e) => setMail("fromName", e.target.value)} hint="Shown as the sender, e.g. Mayura Payroll" />
+            <Input label="Sender name" value={mail.fromName ?? ""} onChange={(e) => setMail("fromName", e.target.value)} hint="Shown as the sender, e.g. Layerix Payroll" />
             <Input label="Finance email(s)" value={mail.financeEmail ?? ""} onChange={(e) => setMail("financeEmail", e.target.value)} hint="Payment batches are emailed here. Separate several with commas." />
             <Input label="Copy (CC) on payment batches" value={mail.cc ?? ""} onChange={(e) => setMail("cc", e.target.value)} />
             <Input label="HR can step in on manager approvals after (days)" type="number" value={mail.escalateDays ?? 3} onChange={(e) => setMail("escalateDays", e.target.value)} />

@@ -1,4 +1,4 @@
-import { Company, User } from "./models";
+import { User } from "./models";
 import { HttpError } from "./api";
 import { hmac } from "./crypto";
 import { ensureKey } from "./keys";
@@ -85,7 +85,6 @@ export async function mfaCheck(ticket: string, code: string) {
   if (!t) throw new HttpError(401, "Sign-in timed out. Enter your password again.");
   const x: A = await User.findById(t.uid);
   if (!x || !x.active || x.exited || (x.tv ?? 0) !== t.tv || !x.mfa?.on) throw new HttpError(401, "Sign-in timed out. Enter your password again.");
-  if (await Company.exists({ _id: x.cid, "suspended.at": { $exists: true } })) throw new HttpError(403, "This company's account is suspended. Contact support.");
   await ensureKey(x.cid); // the code secret is sealed with the company key; there's no session yet to have loaded it
   const { recovery } = await spendCode(x, code);
   if (recovery) await audit({ _id: x._id, cid: x.cid, name: x.name } as SessionUser, "mfa", "account", x._id, "Signed in with a recovery code");

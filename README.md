@@ -1,16 +1,17 @@
-<img src="docs/brand/mayura-logo.svg" alt="Mayura HR & Payroll" height="64">
+<img src="public/layerix-logo.png" alt="Layerix Networking Experts" height="64">
 
-# Mayura HR & Payroll
+# Layerix HR & Payroll
 
-Next.js 16 (App Router) + MongoDB (Mongoose). HR, payroll, attendance, approvals, expenses and payments for Indian
-companies; one install serves many companies, each seeing only its own data.
+Next.js 16 (App Router) + MongoDB (Mongoose). HR, payroll, attendance, approvals, expenses and payments for
+**Layerix only**: a standalone, single-company install. There is no public signup, no platform console and no billing.
+
+On a fresh, empty database, open `/signup` once to set up Layerix (company details and the first HR administrator,
+confirmed by an emailed code). After that, setup is closed for good and HR adds everyone else from inside the app.
 
 | Document | For |
 |---|---|
-| [docs/SETUP-AND-CUSTOMER-GUIDE.md](docs/SETUP-AND-CUSTOMER-GUIDE.md) | Installing Mayura, and how a customer company uses it |
-| [docs/LAUNCH-CHECKLIST.md](docs/LAUNCH-CHECKLIST.md) | What to do by hand before launch: accounts, API keys, free options, sign-offs |
+| [docs/SETUP-AND-CUSTOMER-GUIDE.md](docs/SETUP-AND-CUSTOMER-GUIDE.md) | Installing Layerix HR & Payroll, and how HR, managers and employees use it |
 | [docs/TEST-REPORT.md](docs/TEST-REPORT.md) | The full test run and its results |
-| [docs/MARKET-AND-USP.md](docs/MARKET-AND-USP.md) | Competitors, differences, unique selling points |
 | [docs/runbooks.md](docs/runbooks.md) | Running it: backups, keys, incidents, releases |
 | [docs/planning/](docs/planning/) | The phase plan and status |
 
@@ -31,22 +32,25 @@ The server **refuses to start** if a required secret is missing or malformed (se
 | `MONGODB_URI` | yes | MongoDB connection string, including the database name. Atlas needs a replica set (all Atlas tiers are), because payment batches use transactions. |
 | `JWT_SECRET` | yes | Signs session cookies. At least 32 random characters. Changing it signs everyone out. |
 | `OTP_SECRET` | yes | Keys the hashes of email codes and two-step recovery codes. At least 16 random characters. |
-| `DATA_KEY` | yes | Master key, exactly 64 hex characters. Each company's PAN, bank account numbers, two-step keys and storage passwords are sealed with that company's own key, which is kept in the database sealed with `DATA_KEY` (see *Data keys* below). **Don't just swap it**: rotate with `npm run migrate:keys -- --rotate`. Keep a copy somewhere safe: without it nothing encrypted can be read. |
+| `DATA_KEY` | yes | Master key, exactly 64 hex characters. PAN, bank account numbers, two-step keys and storage passwords are sealed with the company data key, which is kept in the database sealed with `DATA_KEY` (see *Data keys* below). **Don't just swap it**: rotate with `npm run migrate:keys -- --rotate`. Keep a copy somewhere safe: without it nothing encrypted can be read. |
 | `RESEND_API_KEY` | for email | Resend API key. Empty = emails and email codes are only printed in the server console (useful for tests). |
 | `MAIL_FROM` | for email | Sender, e.g. `Layerix Payroll <payroll@yourdomain.com>`. |
 | `APP_URL` | for email | Public URL used in email links, e.g. `https://payroll.yourdomain.com`. |
-| `CRON_SECRET` | for escalation, payout reminders and deletions | Bearer token the scheduler sends to `POST /api/cron/escalate` (approval escalation, daily), `POST /api/cron/payouts` (payout reminders, hourly), `POST /api/cron/purge` (companies whose deletion wait is over, daily), `POST /api/cron/usage` (seats and storage per company for billing, daily) and `POST /api/cron/cleanup` (erases GPS coordinates past retention, signs out phones unused for 60 days, daily). |
-| `COMPANY_KEYS` | no | `on` gives each company its own data key automatically (new companies at signup, others at their next sign-in). Off by default; see *Data keys*. |
+| `CRON_SECRET` | for escalation, payout reminders and clean-up | Bearer token the scheduler sends to `POST /api/cron/escalate` (approval escalation, daily), `POST /api/cron/payouts` (payout reminders, hourly) and `POST /api/cron/cleanup` (erases GPS coordinates past retention, signs out phones unused for 60 days, daily). |
+| `COMPANY_KEYS` | no | `on` makes the company data key automatically (at first-time setup, or at the next sign-in). Off by default; see *Data keys*. |
 | `FCM_SERVICE_ACCOUNT` | for push | Firebase service-account JSON (or the same, base64) for push notifications to the mobile app. Without it pushes are only logged. |
-| `PLATFORM_ADMINS` | no | Comma-separated emails of the people who run this install. They get the `/platform` console (needs two-step login): every company's size and status, suspend / resume, and deleting a company whose own deletion request is due. They never see employee records, and everything they do is logged. |
-| `SIGNUP_OPEN` | no | `true` lets anyone sign up a company. Without it only the very first company can (the install's owner). Signup always needs an emailed code; disposable email domains are refused. `ALLOW_MORE_COMPANIES=true` still works as the old name. |
-| `NEXT_PUBLIC_TURNSTILE_SITE_KEY`, `TURNSTILE_SECRET_KEY` | for open signup in production | Cloudflare Turnstile CAPTCHA on the signup page. In production, open signup stays closed until the secret is set. |
 | `TRUST_PROXY_HOPS` | no | How many proxies in front of the app add to `X-Forwarded-For` (default 1). Rate limits by IP use the address that many entries from the right, so a client can't fake it. `X-Real-IP` wins when present. |
 | `ALERT_WEBHOOK_URL` | recommended in production | Slack, Microsoft Teams or Google Chat incoming-webhook URL. Server errors are posted there with their `ref` code (no personal data: emails, PAN, phone and bank numbers are scrubbed). One post per distinct error every 10 minutes, at most 30 an hour. Errors are always logged as JSON lines either way. |
 | `COOKIE_INSECURE` | no | `1` allows the session cookie over plain HTTP with `next start` (local testing only). |
-| `ALLOW_PRIVATE_STORAGE` | no | `true` lets a company's document storage (NAS / S3) use office-network addresses. Only for a self-hosted install inside that office. Cloud metadata addresses stay blocked. |
+| `ALLOW_PRIVATE_STORAGE` | no | `true` lets document storage (NAS / S3) use office-network addresses. Only for a self-hosted install inside that office. Cloud metadata addresses stay blocked. |
 
 Make secrets with `node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"` (that output is also a valid `DATA_KEY`).
+
+## Branding
+
+The Layerix logo (`public/layerix-logo.png`, and `public/layerix-logo-pdf.png` for payslips) is used on the sign-in pages,
+the sidebar, payslip PDFs and the browser icon (`src/app/icon.png`, `src/app/apple-icon.png`). HR can upload a
+replacement logo and accent colour under HR → Company details → Branding; removing it goes back to the Layerix logo.
 
 ## Tests
 
@@ -67,22 +71,22 @@ E2E_MONGODB_URI=<same uri> npm run e2e:phase0
 
 ## Document storage
 
-Each company chooses where receipts and documents are kept, under HR → Document storage (setup guides are on that page):
-Layerix storage (default, metered for billing), its own Microsoft 365 SharePoint site, its own NAS over WebDAV (Synology, QNAP, Nextcloud), or an S3-compatible bucket.
+HR chooses where receipts and documents are kept, under HR → Document storage (setup guides are on that page):
+Layerix storage (default, in the database), a Microsoft 365 SharePoint site, a NAS over WebDAV (Synology, QNAP, Nextcloud), or an S3-compatible bucket.
 Secrets are encrypted with `DATA_KEY`. Switching store needs a two-step-login session; files saved earlier stay where they are and keep opening.
 `e2e:storage` runs a fake NAS on 127.0.0.1, so start its server with `ALLOW_PRIVATE_STORAGE=true`.
 
 ## Data keys
 
-Every company can have its own random data key (`companies.dek`), sealed with `DATA_KEY`. Keys are made by `npm run migrate:keys -- --apply`, or automatically (at signup and at a company's next sign-in) once `COMPANY_KEYS=on` is set. Without either, nothing changes: values stay sealed with `DATA_KEY` directly, which keeps working. Once a company has a key, older code that predates company keys can't read its newly written values, so deploy this version everywhere first.
+The company can have its own random data key (`companies.dek`), sealed with `DATA_KEY`. The key is made by `npm run migrate:keys -- --apply`, or automatically (at first-time setup or the next sign-in) once `COMPANY_KEYS=on` is set. Without either, nothing changes: values stay sealed with `DATA_KEY` directly, which keeps working.
 
 ```bash
-npm run migrate:keys                 # dry run: counts companies without a key and values still on DATA_KEY
-npm run migrate:keys -- --apply      # gives every company a key and re-seals the older values with it
-NEW_DATA_KEY=<64 hex> npm run migrate:keys -- --rotate   # re-wraps the company keys only, then set DATA_KEY to the new value and restart
+npm run migrate:keys                 # dry run: says whether the company has a key and counts values still on DATA_KEY
+npm run migrate:keys -- --apply      # gives the company a key and re-seals the older values with it
+NEW_DATA_KEY=<64 hex> npm run migrate:keys -- --rotate   # re-wraps the company key only, then set DATA_KEY to the new value and restart
 ```
 
-Deleting a company's `dek` makes its encrypted values unreadable everywhere, backups included.
+Deleting the company's `dek` makes its encrypted values unreadable everywhere, backups included.
 
 ## Mobile app API (Phase 8)
 
@@ -104,16 +108,16 @@ docker build -t layerix-hr --build-arg APP_VERSION=$(git describe --tags --alway
 docker run -p 3000:3000 --env-file prod.env layerix-hr
 ```
 
-The image runs the standalone server as a non-root user; secrets come from the environment (never baked in). `GET /api/health` is the readiness check (database ping) and `/api/health?live=1` the liveness check. `deploy/k8s/layerix.yaml` has a 2-replica Deployment, Service, disruption budget and the scheduler CronJobs. More than one replica needs nothing extra (no Redis): rate limits, session and device revocation and company keys are shared through MongoDB, and per-server caches last at most 5 to 60 seconds.
+The image runs the standalone server as a non-root user; secrets come from the environment (never baked in). `GET /api/health` is the readiness check (database ping) and `/api/health?live=1` the liveness check. `deploy/k8s/layerix.yaml` has a 2-replica Deployment, Service, disruption budget and the scheduler CronJobs. More than one replica needs nothing extra (no Redis): rate limits, session and device revocation and the company key are shared through MongoDB, and per-server caches last at most 5 to 60 seconds.
 
-## Leaving: export and deletion
+## Full export
 
-Under HR → Company details → *Your data*, a company-wide administrator can download everything as one gzipped JSON file (readable PAN and bank numbers; needs the full-backup permission and two-step login), and can ask for the company to be deleted. Deletion waits 30 days, can be cancelled until then, and every administrator is emailed. After the wait `/api/cron/purge` removes every record, the company's files in Layerix storage and its data key. Files kept in the company's own SharePoint, NAS or bucket are left there.
+Under HR → Company details → *Your data*, a company-wide administrator can download everything as one gzipped JSON file (readable PAN and bank numbers; needs the full-backup permission and two-step login).
 
 ## Running it in production
 
 `docs/runbooks.md` covers backups and the quarterly restore drill (`RESTORE_URI=… npm run restore:check`, read-only),
-rotating keys, incidents, company deletion and legal hold, the schedulers, two-step login and releases.
+rotating keys, incidents, the schedulers, two-step login and releases.
 
 Under HR → Company details a company-wide administrator can make **two-step login required** for HR, Finance and the
 owner. Anyone in those roles without a code session can then only open the set-up page.

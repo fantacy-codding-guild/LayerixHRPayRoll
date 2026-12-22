@@ -1,5 +1,5 @@
 /**
- * Company branding (Phase 7.5): a logo and an accent colour, used on payslip PDFs, emails and the app's sidebar.
+ * Branding: the Layerix logo and an accent colour, used on payslip PDFs, emails and the app's sidebar.
  * Logos are PNG or JPEG only (never SVG: it can carry script), at most 300 KB, and must parse as an image.
  */
 import { readFile } from "fs/promises";
@@ -10,7 +10,7 @@ import { Company, CompanyLogo } from "./models";
 
 export const LOGO_MAX = 300 * 1024;
 export const HEX = /^#[0-9a-f]{6}$/i;
-export const DEFAULT_COLOR = "#005F6A"; // peacock teal, the product's own
+export const DEFAULT_COLOR = "#014098"; // Layerix blue, from the logo
 
 /** Checks the bytes really are a PNG / JPEG of a sensible size, whatever the file name or browser says. */
 export async function checkLogo(b: Buffer): Promise<{ type: "image/png" | "image/jpeg"; w: number; h: number }> {
@@ -31,15 +31,10 @@ export async function checkLogo(b: Buffer): Promise<{ type: "image/png" | "image
   return { type: png ? "image/png" : "image/jpeg", w, h };
 }
 
-// The install's own (first) company keeps the bundled logo until it uploads one; every other company starts without.
-let ownerId: Promise<string> | null = null;
-const installOwner = () => (ownerId ??= Company.findOne().sort({ _id: 1 }).select("_id").lean<{ _id: unknown }>().then((c) => String(c?._id ?? "")).catch(() => { ownerId = null; return ""; }));
-
-/** The logo for this company's payslips, or null for none. */
+/** The logo for payslips: the one uploaded under Branding, else the bundled Layerix logo. */
 export async function logoBytes(cid: unknown): Promise<Uint8Array | null> {
   const l = await CompanyLogo.findOne({ cid }).select("data").lean<{ data?: { buffer?: ArrayBuffer } | Buffer }>();
   if (l?.data) return toBytes(l.data);
-  if ((await installOwner()) !== String(cid)) return null;
   const pub = path.join(process.cwd(), "public");
   return readFile(path.join(pub, "layerix-logo-pdf.png")).catch(() => readFile(path.join(pub, "layerix-logo.png"))).catch(() => null);
 }
@@ -68,9 +63,9 @@ export function contrastWithWhite(hex: string) {
   return 1.05 / (L + 0.05);
 }
 
-/** What the sidebar shows: the uploaded logo, else the bundled one for the install's own company, else the name. */
+/** What the sidebar shows: the uploaded logo, else the bundled Layerix logo. */
 export async function brandFor(cid: unknown): Promise<{ logo: string | null; name: string; bundled: boolean }> {
   const c = await Company.findById(cid).select("name logoAt").lean<{ name?: string; logoAt?: Date }>().catch(() => null);
   const logo = c?.logoAt ? `/api/company/logo?v=${new Date(c.logoAt).getTime()}` : null;
-  return { logo, name: c?.name ?? "", bundled: !logo && (await installOwner()) === String(cid) };
+  return { logo, name: c?.name ?? "Layerix", bundled: !logo };
 }

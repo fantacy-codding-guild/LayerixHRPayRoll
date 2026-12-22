@@ -18,7 +18,7 @@ export const GET = handler(async () => {
 // accent colour; null goes back to the default
 export const PUT = handler(async (req: Request) => {
   const u = await requireHrAdmin();
-  const { color } = await body(req, z.object({ color: z.string().regex(HEX, "Pick a colour like #005F6A").nullable() }));
+  const { color } = await body(req, z.object({ color: z.string().regex(HEX, "Pick a colour like #014098").nullable() }));
   if (color && contrastWithWhite(color) < 3) throw new HttpError(400, "That colour is too light: white text on it would be hard to read. Pick a darker shade.");
   await db();
   await Company.updateOne({ _id: u.cid }, color ? { $set: { brandColor: color.toUpperCase() } } : { $unset: { brandColor: 1 } });

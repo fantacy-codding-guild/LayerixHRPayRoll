@@ -10,12 +10,11 @@ export type NavEntry = { section: string } | { href: string; label: string; icon
 
 export type Brand = { logo: string | null; name: string; bundled: boolean };
 
-// the company's own logo (Phase 7.5); the bundled one only for the install's own company; else the company name
+// an uploaded logo (HR > Company > Branding), else the bundled Layerix logo
 function BrandMark({ brand, className }: { brand?: Brand; className: string }) {
-  if (!brand || brand.bundled) return <Logo className={className} />;
   // eslint-disable-next-line @next/next/no-img-element
-  if (brand.logo) return <img src={brand.logo} alt={brand.name} className={`w-auto max-w-[200px] object-contain ${className}`} />;
-  return <span className="block truncate text-lg font-semibold tracking-tight text-brand-800">{brand.name}</span>;
+  if (brand?.logo) return <img src={brand.logo} alt={brand.name} className={`w-auto max-w-[200px] object-contain ${className}`} />;
+  return <Logo className={className} />;
 }
 
 export default function Shell({ name, roleLabel, nav, securityHref, brand, children }: { name: string; roleLabel: string; nav: NavEntry[]; securityHref: string; brand?: Brand; children: ReactNode }) {

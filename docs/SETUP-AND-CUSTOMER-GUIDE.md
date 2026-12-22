@@ -1,27 +1,25 @@
-# Mayura HR & Payroll: setup and customer guide
+# Layerix HR & Payroll: setup and user guide
 
-Mayura runs HR, payroll, attendance, expenses and payments for Indian companies. One install serves many companies.
-Each company sees only its own data.
+Layerix HR & Payroll runs HR, payroll, attendance, expenses and payments for Layerix. It is a standalone install for
+Layerix only: one company, no public signup.
 
-- **Part A** is for the person who installs and runs Mayura (you, the operator).
-- **Part B** is for a customer company: how HR, Finance, managers and employees use it, day by day.
+- **Part A** is for the person who installs and runs the server.
+- **Part B** is for Layerix's HR, Finance, managers and employees: how to use it, day by day.
 
-Words used here: *operator* = whoever runs the install. *Company administrator* = the customer's main HR person,
-with company-wide access.
+Words used here: *Company administrator* = Layerix's main HR person, with company-wide access.
 
 ---
 
-# Part A: Setting up Mayura (operator)
+# Part A: Setting up the server
 
 ## A1. What you need
 
 | Item | Why | Free option to start |
 |---|---|---|
-| A server that runs Docker or Node.js 24 | Runs the app | Any small VPS. See `docs/LAUNCH-CHECKLIST.md` for options |
+| A server that runs Docker or Node.js 24 | Runs the app | Any small VPS (2 vCPU, 4 GB) |
 | MongoDB (replica set) | Stores everything | MongoDB Atlas M0 for **testing only**. Live payroll needs a paid tier with backups |
 | A domain name and HTTPS | People sign in over the internet | Cloudflare in front of the server gives free HTTPS |
 | An email-sending service (Resend) | Sign-in codes, payslip notices, approvals | Resend free plan: 3,000 emails a month, 100 a day |
-| Cloudflare Turnstile keys | Stops bots on the public signup page | Free |
 | Firebase (FCM) service account | Push notifications to the mobile app | Free |
 | A chat webhook (Slack, Teams or Google Chat) | Error alerts to you | Free |
 
@@ -34,28 +32,27 @@ with company-wide access.
    number.** Keep two copies in two places, never in the database or in git.
 3. **Create the settings file** `prod.env` from `.env.example`. Fill in at least:
    `MONGODB_URI`, `JWT_SECRET`, `OTP_SECRET`, `DATA_KEY`, `RESEND_API_KEY`, `MAIL_FROM`, `APP_URL`, `CRON_SECRET`,
-   `COMPANY_KEYS=on`, `PLATFORM_ADMINS=<your email>`, `ALERT_WEBHOOK_URL`.
-   For public signup also set `SIGNUP_OPEN=true`, `NEXT_PUBLIC_TURNSTILE_SITE_KEY` and `TURNSTILE_SECRET_KEY`.
+   `COMPANY_KEYS=on`, `ALERT_WEBHOOK_URL`.
 4. **Build and start:**
    ```bash
-   docker build -t mayura --build-arg APP_VERSION=$(git describe --tags --always) .
-   docker run -d --restart unless-stopped -p 3000:3000 --env-file prod.env mayura
+   docker build -t layerix --build-arg APP_VERSION=$(git describe --tags --always) .
+   docker run -d --restart unless-stopped -p 3000:3000 --env-file prod.env layerix
    ```
    Without Docker: `npm ci && npx next build && npx next start -p 3000`.
 5. **Check it:** open `https://<your domain>/api/health`. It should say `"ok":true,"db":"up"`.
-6. **Schedule the five jobs** (see `docs/runbooks.md` section 5). Each is a `POST` with the header
+6. **Schedule the three jobs** (see `docs/runbooks.md` section 5). Each is a `POST` with the header
    `Authorization: Bearer <CRON_SECRET>`:
    - every hour: `/api/cron/payouts`;
-   - every day: `/api/cron/escalate`, `/api/cron/usage`, `/api/cron/purge` and `/api/cron/cleanup`.
+   - every day: `/api/cron/escalate` and `/api/cron/cleanup`.
 
    Kubernetes users get all of these from `deploy/k8s/layerix.yaml`.
-7. **Create the first company:** open `/signup`. The very first company is the install owner. Sign in, then turn on
-   two-step login under *Security*. The operator console is at `/platform` and needs two-step login.
+7. **Set up Layerix:** on the empty database, open `/signup` once and enter Layerix's company details and the first HR
+   administrator. After that setup is closed for good. Sign in, then turn on two-step login under *Security*.
 
 ## A3. Before the first real payroll
 
 - Move the database to a paid tier with continuous backup, then do the restore drill in `docs/runbooks.md` section 1.
-- Have a CA confirm PF, ESIC, professional tax, LWF and TDS settings (see the list in `docs/LAUNCH-CHECKLIST.md`).
+- Have a CA confirm PF, ESIC, professional tax, LWF and TDS settings.
 - Run one month alongside the old payroll method and compare every payslip before anything is paid.
 
 ## A4. Day-to-day running
@@ -64,18 +61,17 @@ Everything is in `docs/runbooks.md`:
 - backups and restore;
 - rotating keys;
 - incidents and the error reference codes;
-- company deletion and legal hold;
 - the schedulers;
 - releases.
 
 ---
 
-# Part B: Customer guide
+# Part B: User guide
 
 ## B1. Getting started (company administrator, first day)
 
-1. **Sign up** at the web address you were given. Enter your company name, your name and work email. Type the
-   6-digit code from your email.
+1. **First-time setup** (once, on a new install): open `/signup`, enter Layerix's company details, your name and work
+   email, then type the 6-digit code from your email.
 2. **Turn on two-step login.** Go to *Security* and scan the QR code with Google Authenticator or Microsoft
    Authenticator. Save the 10 recovery codes on paper. Two-step login is needed to release payments and download
    full backups.
@@ -95,7 +91,7 @@ Everything is in `docs/runbooks.md`:
 7. **Admin accounts** (*HR → Admin accounts*): invite Finance staff and branch HR. Give each the narrowest access
    they need (one branch only, for example).
 8. **Optional:**
-   - *Document storage*: keep employee files in your own SharePoint, NAS or S3 bucket instead of Mayura storage.
+   - *Document storage*: keep employee files in your own SharePoint, NAS or S3 bucket instead of Layerix storage.
    - *Check-in locations and devices*: GPS check-in sites and biometric machines.
    - *Approval rules*: who approves leave and claims, and above which amount.
 
@@ -114,7 +110,7 @@ Everything is in `docs/runbooks.md`:
 | 9. Statutory reports: PF ECR, ESIC, PT, TDS 24Q data | HR / Finance | *Statutory reports* |
 | 10. Lock the month. A locked month can't be changed; corrections go into next month as arrears | HR administrator | *Payroll* |
 
-Reimbursements are paid apart from salary, on their own dates (for example the 5th and the 20th). Mayura tracks what
+Reimbursements are paid apart from salary, on their own dates (for example the 5th and the 20th). Layerix tracks what
 is pending and what is already paid, so nothing is paid twice.
 
 ## B3. Managers and team leaders

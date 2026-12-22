@@ -38,7 +38,7 @@ export default function CompanyPage() {
       </form>
       <div className="mt-8"><BrandingCard /></div>
       <div className="mt-8"><MfaPolicyCard /></div>
-      <div className="mt-8"><DataCard companyName={String(co.name ?? "")} /></div>
+      <div className="mt-8"><DataCard /></div>
     </>
   );
 }

@@ -26,10 +26,6 @@ const companySchema = new Schema(
     pfSp: { type: Boolean, default: false },     // special allowance counts as PF / gratuity wages (CA-CONFIRM)
     adminPct: { type: Number, default: 1 },      // admin charges = this % of basic salary
     epfo: { type: Boolean, default: false },     // EPFO charges: admin 0.50% + EDLI 0.50% of PF wages (instead of adminPct)
-    // Phase 7.8 / 7.9: platform suspension, and a requested deletion (purged at `due` unless cancelled)
-    suspended: { at: Date, by: String, reason: String },
-    deletion: { at: Date, by: Schema.Types.ObjectId, bn: String, due: Date },
-    legalHold: { at: Date, by: String, reason: String }, // nothing of this company may be deleted while set (court order, tax inquiry)
     mfaRequired: Boolean, // Phase 9: HR, Finance and the owner must use two-step login (launch gate 5)
     brandColor: String, logoAt: Date,              // Phase 7.5 branding: accent colour (#rrggbb); when the logo (collection logos) last changed
     dek: { type: String, select: false }, dekOld: { type: String, select: false }, dekAt: { type: Date, select: false },          // Phase 7.4: this company's data key, wrapped with DATA_KEY. Never sent out.
@@ -371,7 +367,7 @@ const expCatSchema = new Schema(
 );
 expCatSchema.index({ cid: 1, name: 1 }, { unique: true });
 
-// Where each company keeps its documents: Layerix storage (default, billable by usage) or its own cloud / NAS.
+// Where each company keeps its documents: Layerix storage (default) or its own cloud / NAS.
 // secret = the password / client secret / secret key, encrypted with DATA_KEY and never sent back to the browser.
 // A change of store makes a NEW row and deactivates the old one, which is kept: files saved there still open.
 const storageCfgSchema = new Schema(
@@ -503,16 +499,6 @@ const expLineSchema = new Schema(
 );
 expLineSchema.index({ cid: 1, uid: 1, st: 1, date: 1 });
 expLineSchema.index({ cid: 1, billNo: 1 });
-
-// Phase 7.8: what platform operators did. Kept apart from company audit logs, never deleted with a company.
-const platformAuditSchema = new Schema({ at: { type: Date, default: Date.now }, by: Schema.Types.ObjectId, email: String, act: String, cid: Schema.Types.ObjectId, cname: String, note: String, ip: String }, { versionKey: false });
-platformAuditSchema.index({ at: -1 });
-export const PlatformAudit = models.PlatformAudit || model("PlatformAudit", platformAuditSchema);
-
-// Phase 7.6: usage per company per month, the basis of billing (lib/billing.ts). Highest value seen in the month.
-const usageSchema = new Schema({ cid: { type: Schema.Types.ObjectId, required: true }, m: { type: String, required: true }, seats: Number, staff: Number, bytes: Number, at: Date }, { versionKey: false });
-usageSchema.index({ cid: 1, m: 1 }, { unique: true });
-export const Usage = models.Usage || model("Usage", usageSchema);
 
 // Phase 8.1 / 8.2: a signed-in phone. Refresh tokens rotate on every use; only their hashes are stored. A refresh
 // token used twice (stolen and replayed) revokes the device. fcm = its push token.

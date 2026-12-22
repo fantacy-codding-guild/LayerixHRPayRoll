@@ -10,7 +10,7 @@ import { ipOf, limited } from "@/lib/ratelimit";
 
 // The phone app is for employees and managers (role "emp"). HR, Finance, owner and admin accounts use the website.
 // Checked only after the password (or code) is right, so it tells a stranger nothing about an account.
-const APP_ONLY_EMP = "The Mayura phone app is for employees and managers. HR, Finance and admin accounts: please use the website.";
+const APP_ONLY_EMP = "The Layerix phone app is for employees and managers. HR, Finance and admin accounts: please use the website.";
 const appRole = (role: string) => { if (role !== "emp") throw new HttpError(403, APP_ONLY_EMP); };
 
 const deviceZ = z.object({ name: z.string().trim().max(60).optional(), platform: z.enum(["android", "ios", "other"]).optional() }).default({});

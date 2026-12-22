@@ -1,50 +1,50 @@
 @import "tailwindcss";
 
-/* Peacock palette.
-   brand    = Peacock Blue #005F6A (primary anchor, 600)
-   accent   = Emerald Green #008B45 / #046307 (success, positive figures)
-   sapphire = Royal Blue #0F52BA (bold focal points, links in charts)
-   plum     = Royal Purple #4B0082 (dramatic contrast, used sparingly)
-   gold     = Antique Gold #D4AF37 (warm metallic accent)
-   ivory    = Warm Ivory #F5F5DC (page background) */
+/* Layerix palette, taken from the Layerix logo.
+   brand    = Layerix Blue #014098 (primary anchor, 600)
+   accent   = Layerix Green #23AD39 (success, positive figures)
+   sapphire = bright blue (bold focal points, links in charts)
+   plum     = deep navy (contrast, used sparingly)
+   gold     = amber (warm highlight)
+   ivory    = cool light grey (page background; name kept so classes don't change) */
 @theme {
-  --color-brand-50: #e6f3f4;
-  --color-brand-100: #c2e2e5;
-  --color-brand-200: #8fc9ce;
-  --color-brand-300: #57abb3;
-  --color-brand-400: #248d97;
-  --color-brand-500: #00737f;
-  --color-brand-600: #005f6a;
-  --color-brand-700: #004e57;
-  --color-brand-800: #003d44;
-  --color-brand-900: #002c31;
+  --color-brand-50: #ebf1fa;
+  --color-brand-100: #cfdcf2;
+  --color-brand-200: #a2bce4;
+  --color-brand-300: #6f96d3;
+  --color-brand-400: #3f73c2;
+  --color-brand-500: #1a56b0;
+  --color-brand-600: #014098;
+  --color-brand-700: #013580;
+  --color-brand-800: #012a66;
+  --color-brand-900: #011f4d;
 
-  --color-accent-50: #e6f5ed;
-  --color-accent-100: #c0e7d1;
-  --color-accent-500: #008b45;
-  --color-accent-600: #00773b;
-  --color-accent-700: #046307;
+  --color-accent-50: #e9f7eb;
+  --color-accent-100: #c8ebcd;
+  --color-accent-500: #23ad39;
+  --color-accent-600: #1e9431;
+  --color-accent-700: #187a28;
 
-  --color-sapphire-50: #e8eff9;
-  --color-sapphire-100: #c5d6f1;
-  --color-sapphire-500: #0f52ba;
-  --color-sapphire-600: #0c4499;
-  --color-sapphire-700: #0a377b;
+  --color-sapphire-50: #e8f1fd;
+  --color-sapphire-100: #c4dbf8;
+  --color-sapphire-500: #1d6fe0;
+  --color-sapphire-600: #175bb9;
+  --color-sapphire-700: #124893;
 
-  --color-plum-50: #f1e8f8;
-  --color-plum-100: #dcc6ee;
-  --color-plum-500: #4b0082;
-  --color-plum-600: #3d006b;
-  --color-plum-700: #300055;
+  --color-plum-50: #eceef6;
+  --color-plum-100: #cdd2e6;
+  --color-plum-500: #1e2a5e;
+  --color-plum-600: #18224d;
+  --color-plum-700: #121a3c;
 
-  --color-gold-50: #fbf6e6;
-  --color-gold-100: #f4e7bc;
-  --color-gold-300: #e3c867;
-  --color-gold-500: #d4af37;
-  --color-gold-600: #b08f25;
-  --color-gold-700: #8a701d;
+  --color-gold-50: #fdf7e7;
+  --color-gold-100: #faeac0;
+  --color-gold-300: #f2cc6a;
+  --color-gold-500: #e8a817;
+  --color-gold-600: #c28a0f;
+  --color-gold-700: #8f650b;
 
-  --color-ivory: #f5f5dc;
+  --color-ivory: #f4f6fa;
 
   --font-sans: var(--font-inter), ui-sans-serif, system-ui, "Segoe UI", Roboto, Arial, sans-serif;
   --font-serif: var(--font-source-serif), Georgia, "Times New Roman", serif;

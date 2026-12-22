@@ -4,7 +4,7 @@ import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
 import { AuthShell, Btn, Input, Msg } from "@/components/ui";
-import { useSubmit } from "@/components/hooks";
+import { useApi, useSubmit } from "@/components/hooks";
 
 export default function Login() {
   const r = useRouter();
@@ -14,6 +14,7 @@ export default function Login() {
   const [ticket, setTicket] = useState(""); // set after a correct password on a two-step account
   const [code, setCode] = useState("");
   const { run, busy } = useSubmit();
+  const setup = useApi<{ open: boolean }>("/api/auth/signup"); // first-time setup, only until the company exists
 
   const enter = async (role: string) => {
     r.replace(role === "emp" ? "/me" : "/hr");
@@ -49,7 +50,7 @@ export default function Login() {
   };
 
   if (ticket) return (
-    <AuthShell title="Two-step login" subtitle="Open your authenticator app and enter the 6-digit code for Mayura Payroll.">
+    <AuthShell title="Two-step login" subtitle="Open your authenticator app and enter the 6-digit code for Layerix Payroll.">
       <Msg err={err} />
       <form onSubmit={verify} className="space-y-4">
         <Input label="Code" required autoFocus inputMode="numeric" autoComplete="one-time-code" maxLength={20} value={code} onChange={(e) => setCode(e.target.value)} hint="Lost your phone? Enter one of your recovery codes instead." />
@@ -70,7 +71,7 @@ export default function Login() {
       </form>
       <div className="mt-5 space-y-2 border-t border-slate-100 pt-4 text-center text-sm text-slate-500">
         <p>Added by HR? <Link href="/activate" className="font-medium text-brand-600 hover:text-brand-700">First time login</Link></p>
-        <p>Setting up a new company? <Link href="/signup" className="font-medium text-brand-600 hover:text-brand-700">Create HR account</Link></p>
+        {setup.data?.open && <p>New install? <Link href="/signup" className="font-medium text-brand-600 hover:text-brand-700">Set up Layerix</Link></p>}
       </div>
     </AuthShell>
   );

@@ -1,13 +1,15 @@
-# Mayura HR & Payroll: guide for coding agents
+# Layerix HR & Payroll: guide for coding agents
 
-Product name: **Mayura** (repository and folder `MayuraHR`; the Android app is the separate `MayuraMobile`. The internal storage id `layerix` and default folder
-"Layerix" stay for existing data). Multi-company HR, payroll, attendance, expenses and payments for Indian companies. Next.js 16 App Router + MongoDB
-(Mongoose 9), Tailwind v4 with the peacock palette. Current release: see `package.json` version and the `vX.Y.0` git tags.
+**Layerix HR & Payroll** is a standalone, single-company install for Layerix only (folder `LayerixHRPayRoll`). It was copied from the
+multi-company product and has no public signup, platform console, billing, seats or company deletion: do not add them back.
+First-time setup (`/signup`) works only while the database has no company. Branding is the Layerix logo (`public/layerix-logo*.png`)
+and the Layerix blue / green palette in `globals.css`. HR, payroll, attendance, expenses and payments. Next.js 16 App Router + MongoDB
+(Mongoose 9), Tailwind v4 with the Layerix palette. Current release: see `package.json` version and the `vX.Y.0` git tags.
 Plan and status of every phase: `docs/planning/master-plan-and-status.md`. Setup, env variables and operations: `README.md`.
 
 ## Where things are
 
-- `src/app/api/**/route.ts`: API routes. `src/app/hr`, `src/app/me`, `src/app/platform`: HR / manager, employee and platform-operator pages.
+- `src/app/api/**/route.ts`: API routes. `src/app/hr`, `src/app/me`: HR / manager and employee pages.
 - `src/lib/`: all logic. Key files: `models.ts` (every schema), `auth.ts` (sessions), `org.ts` + `permissions.ts` (who may do what),
   `payroll.ts` / `payservice.ts` (pay maths), `workflow.ts` (approvals), `payables.ts` (ledger), `crypto.ts` + `keys.ts` (encryption).
 - `tests/*.test.mjs`: unit tests (`npm test`). They import `.ts` files directly, so relative imports in tested libs need the `.ts` extension.
@@ -18,8 +20,8 @@ Plan and status of every phase: `docs/planning/master-plan-and-status.md`. Setup
 
 - Route files export only HTTP handlers (`GET`, `POST`, ...). Shared schemas and helpers go in `src/lib/`.
 - Wrap handlers in `handler()` from `lib/api.ts`, validate input with zod through `body()`, throw `HttpError` for user-facing errors.
-- Every query is limited to the caller's company (`cid`). Check access with `requirePerm` / `loadActor` + `can` / `reachFilter`,
-  never by role name alone. `npm run e2e:tenancy` attacks every route from another company.
+- Records still carry a company id (`cid`) from the multi-company design; keep every query limited to the caller's `cid`. Check access with `requirePerm` / `loadActor` + `can` / `reachFilter`,
+  never by role name alone. `npm run e2e:tenancy` still checks that isolation.
 - Write an `audit()` row for every change a person makes. Audit rows are never deleted.
 - Secrets (PAN, bank account, two-step keys, storage passwords) use the `secret` schema type (encrypted). Never log or email them.
 - Payroll changes need a test with a fixed expected payslip; statutory values are marked `CA-CONFIRM`; locked months are never edited.
@@ -30,7 +32,7 @@ Plan and status of every phase: `docs/planning/master-plan-and-status.md`. Setup
 - `npm run dev`, `npx next build`, `npm test`, `npx tsc --noEmit` (errors under `.next/types` are stale build output).
 - E2E: build, start `next start -p 3100` with `MONGODB_URI` pointing at a database whose name ends in `_e2e`, then
   `E2E_MONGODB_URI=<same> npm run e2e:<suite>`. Run `e2e:phase0` first after each server start. Suites drop that database.
-  Phase 7 needs `SIGNUP_OPEN=true TURNSTILE_SECRET_KEY=1x0000000000000000000000000000000AA PLATFORM_ADMINS=ops@platform-e2e.test COMPANY_KEYS=on`;
+  Phase 7 needs `COMPANY_KEYS=on`;
   phases 7 and 8 also need `CRON_SECRET=e2e-cron-secret`.
 
 ## Safety

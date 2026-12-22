@@ -4,16 +4,13 @@ const isDev = process.env.NODE_ENV === "development";
 
 // Content Security Policy without nonces (pages stay static). Everything is served from this origin: no third-party
 // scripts, fonts or images. 'unsafe-eval' only in development (React's dev tooling needs it).
-// Open signup's robot check (Cloudflare Turnstile) is the one exception, and only when its key is configured.
-const turnstile = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ? " https://challenges.cloudflare.com" : "";
 const csp = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}${turnstile}`,
-  ...(turnstile ? [`frame-src${turnstile}`] : []),
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' blob: data:",
   "font-src 'self' data:",
-  `connect-src 'self'${turnstile}`,
+  "connect-src 'self'",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",

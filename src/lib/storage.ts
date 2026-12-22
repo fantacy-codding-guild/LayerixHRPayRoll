@@ -1,5 +1,5 @@
 // Where each company's documents are stored, and the drivers for each kind of store.
-//   layerix  Layerix storage (MongoDB GridFS today). No setup. Usage is measured per company for billing.
+//   layerix  Layerix storage (MongoDB GridFS today). No setup.
 //   m365     The company's Microsoft 365: one SharePoint site, through their own app registration (lib/sharepoint.ts)
 //   webdav   The company's NAS (Synology, QNAP) or Nextcloud, over WebDAV + HTTPS (lib/webdav.ts)
 //   s3       Any S3-compatible bucket: AWS, Cloudflare R2, Wasabi, MinIO, Synology C2 (lib/s3.ts)
@@ -23,7 +23,7 @@ type A = any;
 
 export const PROVIDERS = ["layerix", "m365", "webdav", "s3"] as const;
 export type Provider = (typeof PROVIDERS)[number];
-export const PROVIDER_LABEL: Record<Provider, string> = { layerix: "Mayura storage", m365: "Microsoft 365 (SharePoint)", webdav: "NAS (Synology, QNAP) or Nextcloud", s3: "S3-compatible bucket" };
+export const PROVIDER_LABEL: Record<Provider, string> = { layerix: "Layerix storage", m365: "Microsoft 365 (SharePoint)", webdav: "NAS (Synology, QNAP) or Nextcloud", s3: "S3-compatible bucket" };
 
 export type Driver = {
   put(key: string, bytes: Uint8Array, type: string, meta: { id: mongoose.Types.ObjectId; cid: unknown; uid: unknown; name: string }): Promise<string>;
@@ -135,7 +135,7 @@ export async function testStorage(u: SessionUser, inp: StorageInput) {
 async function roundTrip(cid: unknown, d: Driver) {
   const t0 = Date.now();
   const id = new mongoose.Types.ObjectId();
-  const body = new TextEncoder().encode(`Mayura connection test ${new Date().toISOString()}`);
+  const body = new TextEncoder().encode(`Layerix connection test ${new Date().toISOString()}`);
   try {
     const ref = await d.put(`_connection-test/${id}.txt`, body, "text/plain", { id, cid, uid: null, name: "test.txt" });
     const back = await d.get(ref);
