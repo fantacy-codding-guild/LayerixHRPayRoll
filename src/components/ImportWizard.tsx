@@ -101,7 +101,8 @@ export default function ImportWizard({
         for (const a of j.adds ?? []) { const m = made.get(a.label) ?? new Map(); a.names.forEach((n) => m.set(n.toLowerCase(), n)); made.set(a.label, m); }
       }
       if (linkKeys && !dryRun) {
-        const again = payload.filter((r) => linkKeys.some((k) => String(r![k] ?? "").trim()));
+        const saved = new Set(all.filter((x) => x.status === "created" || x.status === "updated").map((x) => x.row)); // never rows that were refused or skipped
+        const again = payload.filter((r) => saved.has(Number(r!._row)) && linkKeys.some((k) => String(r![k] ?? "").trim()));
         for (let i = 0; i < again.length; i += 100) {
           const j = await api<{ results: Res[] }>(endpoint, "POST", { ...extra, link: true, rows: again.slice(i, i + 100) });
           for (const x of j.results) { const k = all.findIndex((y) => y.row === x.row); if (k >= 0) all[k] = x; else all.push(x); }

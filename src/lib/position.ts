@@ -174,9 +174,12 @@ export async function setPosition(u: SessionUser, actor: Actor, person: A, pos: 
   return true;
 }
 
-/** A login-only Finance account needs its role assignment too (HR and the owner get theirs from the account type). */
+/**
+ * After a login-only account changed type: takes away every HR, owner and Finance role it held, except the one it has now.
+ * (HR and the owner get theirs from the account type; a Finance account needs a role assignment.)
+ */
 export async function syncAccountRole(u: SessionUser, person: A) {
+  for (const [type, key] of [["hr", "hr_admin"], ["md", "md"], ["fin", "finance"]]) if (person.role !== type) await revoke(u.cid, person._id, key, ["company", "branch"]);
   if (person.role === "fin") await grant(u, person._id, "finance", "company");
-  else await revoke(u.cid, person._id, "finance", ["company", "branch"]);
   dropGrants(person._id);
 }

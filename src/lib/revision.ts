@@ -24,6 +24,13 @@ export type Struct4 = { basic: number; hra: number; ta: number; sp: number };
 const total = (x: Partial<Struct4>) => (x.basic || 0) + (x.hra || 0) + (x.ta || 0) + (x.sp || 0);
 const thisMonth = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 7);
 
+/** Keeps a direct edit of someone's pay in the salary history (no arrears: use a salary revision for a backdated change). */
+export async function notePayEdit(u: SessionUser, e: A, before: Partial<Struct4>, why: string) {
+  const pick = (x: A) => ({ basic: x.basic, hra: x.hra, ta: x.ta, sp: x.sp });
+  const old: A = pick(before), now: A = pick(e);
+  if (Object.keys(old).some((k) => (old[k] || 0) !== (now[k] || 0))) await SalaryRev.create({ cid: u.cid, uid: e._id, eff: thisMonth(), old, now, why, by: u._id, bn: u.name });
+}
+
 /** Arrears for one paid month: the gross difference for the share of the month actually paid (payable days / working days). */
 export const arrearFor = (old: Partial<Struct4>, now: Partial<Struct4>, pd: number, wd: number) =>
   wd > 0 ? Math.max(0, Math.round(((total(now) - total(old)) * pd) / wd)) : 0;

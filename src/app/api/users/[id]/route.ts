@@ -22,10 +22,12 @@ export const PUT = handler(async (req: Request, { params }: Ctx) => {
   const t = await target(id, me.cid);
   const d = await body(req, staffPatchZ);
   if (String(t._id) === String(me._id) && d.role && d.role !== "hr") throw new HttpError(400, "You can't remove your own HR access");
-  if (d.role && t.role === "hr" && d.role !== "hr") await assertHrRemains(me.cid, t._id);
+  const moved = !!d.role && d.role !== t.role;
+  if (moved && d.role !== "hr") await assertHrRemains(me.cid, t._id);
   Object.assign(t, d);
+  if (moved) t.bscope = []; // the new type covers the whole company; an old branch limit belongs to the old one
   await t.save();
-  if (d.role) await syncAccountRole(me, t);
+  if (moved) await syncAccountRole(me, t);
   dropSession(String(t._id));
   await audit(me, "update", "admin account", t._id, `${t.name}: ${JSON.stringify(d)}`);
   return ok();

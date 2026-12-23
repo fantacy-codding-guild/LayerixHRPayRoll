@@ -254,6 +254,7 @@ try {
     const forged2 = JSON.parse(JSON.stringify(real));
     const u2 = forged2.collections.users;
     u2.find((x) => x.email === oldHr.email).role = "emp"; // the restorer demoting (or promoting) themselves
+    Object.assign(u2.find((x) => x.email === oldHr.email), { basic: 990000, acc: "999988887777", ifsc: "EVIL0000001" }); // and raising their own pay
     const xe2 = u2.find((x) => x.email === oldEmp.email);
     xe2.evil = "planted";
     const sealed = (await C("users").findOne({ _id: oldEmp._id })).pan; // v2:<this company>:...
@@ -270,6 +271,8 @@ try {
     ex = real;
     check("an edited backup restores", r.status === 200, `status ${r.status} ${JSON.stringify(r.j).slice(0, 200)}`);
     check("  the restorer's own role is never taken from the file", (await C("users").findOne({ _id: oldHr._id }))?.role === "hr");
+    const own = await C("users").findOne({ _id: oldHr._id });
+    check("  nor their own pay or bank account", !!own && own.basic !== 990000 && !own.acc && own.ifsc !== "EVIL0000001", JSON.stringify({ basic: own?.basic, ifsc: own?.ifsc }));
     const e2 = await C("users").findOne({ _id: oldEmp._id });
     check("  fields the schema doesn't know are dropped", !!e2 && !("evil" in e2));
     check("  another company's encrypted value is dropped, never opened", !!e2 && !e2.pan, String(e2?.pan).slice(0, 40));

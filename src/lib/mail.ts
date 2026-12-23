@@ -1,23 +1,10 @@
 import { Resend } from "resend";
 import { Company } from "./models";
+import { html, layout } from "./maillayout";
 
-export const esc = (s: unknown) => String(s ?? "").replace(/[&<>"]/g, (c) => `&#${c.charCodeAt(0)};`);
-export const APP_URL = () => (process.env.APP_URL || "http://localhost:3000").replace(/\/$/, "");
+export { APP_URL, html, layout } from "./maillayout";
 
 export type Attach = { filename: string; content: Buffer };
-
-/** Branded email body. `rows` is an optional small table of label/value pairs. */
-export function layout(title: string, intro: string, rows?: [string, string][], cta?: { label: string; path: string }) {
-  const table = rows?.length
-    ? `<table style="width:100%;border-collapse:collapse;margin:16px 0">${rows
-        .map(([k, v]) => `<tr><td style="padding:6px 0;color:#64748b;width:40%">${esc(k)}</td><td style="padding:6px 0;font-weight:600">${esc(v)}</td></tr>`)
-        .join("")}</table>`
-    : "";
-  const btn = cta
-    ? `<p style="margin:24px 0"><a href="${APP_URL()}${cta.path}" style="background:#014098;color:#fff;padding:10px 18px;border-radius:8px;text-decoration:none;font-weight:600">${esc(cta.label)}</a></p>`
-    : "";
-  return `<div style="font-family:Arial,sans-serif;max-width:520px;color:#0f172a"><h2 style="margin:0 0 12px">${esc(title)}</h2><p style="line-height:1.5">${intro}</p>${table}${btn}<p style="color:#94a3b8;font-size:12px">Sent by the payroll portal. Please do not reply to this email.</p></div>`;
-}
 
 // Sender name and the company's brand colour (Phase 7.5) for the button in `layout`
 async function senderFor(cid?: unknown) {
@@ -78,7 +65,7 @@ export async function sendOtp(to: string, otp: string, company: string, activate
   await sendMail(
     to,
     `${otp} is your ${company} payroll code`,
-    layout(activate ? "Activate your payroll account" : "Reset your password", `Use this one-time code on the ${esc(company)} payroll portal:<br><b style="font-size:28px;letter-spacing:6px">${otp}</b><br>It is valid for 10 minutes. If you did not request it, ignore this email.`),
+    layout(activate ? "Activate your payroll account" : "Reset your password", html`Use this one-time code on the ${company} payroll portal:<br><b style="font-size:28px;letter-spacing:6px">${otp}</b><br>It is valid for 10 minutes. If you did not request it, ignore this email.`),
     { strict: true }
   );
 }

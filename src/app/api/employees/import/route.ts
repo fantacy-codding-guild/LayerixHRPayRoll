@@ -10,6 +10,8 @@ import { ensureOrgV2 } from "@/lib/orgauto";
 import { positionReader, setPosition } from "@/lib/position";
 import { positionInfo, type Position, type PositionKind } from "@/lib/positionkinds";
 import { audit } from "@/lib/audit";
+import { changesPay, OWN_PAY_MSG } from "@/lib/ownpay";
+import { notePayEdit } from "@/lib/revision";
 import { employeeTemplate } from "@/lib/emptemplate";
 
 const bodyZ = z.object({
@@ -44,6 +46,7 @@ const low = (v: unknown) => String(v ?? "").trim().toLowerCase();
 async function linkPeople(u: SessionUser, parsed: { row: number; data?: Record<string, unknown> }[]) {
   const out: Res[] = [];
   const actor = await loadActor(u);
+  const position = await positionReader(u.cid);
   let n = 0;
   for (const p of parsed) {
     if (!p.data || (!p.data.mgr && !p.data.posn)) continue;
@@ -54,10 +57,12 @@ async function linkPeople(u: SessionUser, parsed: { row: number; data?: Record<s
         const ref = low(p.data.mgr);
         const m: A = await User.findOne({ cid: u.cid, exited: { $ne: true }, deletedAt: { $exists: false }, ...(ref.includes("@") ? { email: ref } : { eid: { $regex: `^${ref.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, $options: "i" } }) }).select("_id").lean();
         if (!m) throw new Error(`Reports To: ${p.data.mgr} was not found`);
+        if (String(m._id) === String(e._id)) throw new Error("a person can't report to themselves");
         if (String(m._id) !== String(e.mgr ?? "")) await User.updateOne({ _id: e._id }, { $set: { mgr: m._id } });
       }
       if (p.data.posn) {
-        const kind = p.data.posn as PositionKind;
+        const kind = p.data.posn as PositionKind, cur = positionInfo(position(e).kind);
+        if (cur.office) throw new Error(`${e.name} has the ${cur.label} role: change it on their page, not from a file`); // checked here too: this pass can be called on its own
         const pos: Position = { kind, branchIds: kind === "branch_manager" && e.branchId ? [String(e.branchId)] : [], deptId: kind === "dept_manager" && e.deptId ? String(e.deptId) : null, teamId: kind === "team_lead" && e.teamId ? String(e.teamId) : null };
         await setPosition(u, actor, e, pos);
       }
@@ -134,6 +139,7 @@ export const POST = handler(async (req: Request) => {
       const cur = position(ex);
       if (positionInfo(cur.kind).office) { out.push({ row: p.row, status: "error", msg: `${ex.name} has the ${positionInfo(cur.kind).label} role: change it on their page, not from a file` }); continue; }
     }
+    if (ex && String(ex._id) === String(u._id) && changesPay(ex.toJSON(), p.data)) { out.push({ row: p.row, status: "error", msg: `this is your own row. ${OWN_PAY_MSG}` }); continue; }
     if (eid) eidOwner.set(eid, email);
     if (ex) {
       if (mode === "skip") out.push({ row: p.row, status: "skipped", msg: "email already exists" });
@@ -173,8 +179,10 @@ export const POST = handler(async (req: Request) => {
       const rest = { ...data };
       delete rest.email;
       if (rest.deptId && doc.teamId && !rest.teamId && String(rest.deptId) !== String(doc.deptId)) doc.set("teamId", undefined); // moved department: the old team no longer fits
+      const before = { basic: doc.basic, hra: doc.hra, ta: doc.ta, sp: doc.sp } as A;
       Object.assign(doc, rest); // only provided fields: blanks never overwrite existing data
       await doc.save();
+      await notePayEdit(u, doc, before, "Changed by an employee import");
     }
     if (toCreate.length) await User.insertMany(toCreate, { ordered: false });
     if (toCreate.length || toUpdate.length) await audit(u, "import", "employee", u.cid, `Employee import: ${toCreate.length} added, ${toUpdate.length} updated`);

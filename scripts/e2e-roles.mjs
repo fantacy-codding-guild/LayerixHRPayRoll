@@ -199,6 +199,13 @@ try {
   check("HR can't change their own role", r.status === 403, `${r.status} ${r.j.error}`);
   r = await call(P.hrEmp, "PUT", `/api/employees/${P.hrEmp._id}`, await form("hrEmp", { basic: 99000 }));
   check("HR can't raise their own salary", r.status === 403 && (await doc("hrEmp")).basic === 20000, `${r.status} ${r.j.error}`);
+  const ownRow = { _row: 2, name: "HR Employee", email: "hremp@roles-e2e.test" };
+  for (const dryRun of [true, false]) {
+    r = await call(P.hrEmp, "POST", "/api/employees/import", { dryRun, rows: [{ ...ownRow, basic: 99000 }] });
+    check(`... nor through an import${dryRun ? " (check)" : ""}`, /your own row/.test(r.j.results?.[0]?.msg ?? "") && (await doc("hrEmp")).basic === 20000, JSON.stringify(r.j));
+  }
+  r = await call(P.hrEmp, "POST", "/api/employees/import", { dryRun: false, rows: [{ ...ownRow, basic: 20000, desig: "HR Lead" }, { _row: 3, name: "Acct Pune", email: "acct@roles-e2e.test", basic: 21000 }] });
+  check("... but other details, and someone else's pay, can be imported; the pay change is in the salary history", r.j.results?.every((q) => q.status === "updated") && (await doc("hrEmp")).desig === "HR Lead" && (await doc("acct")).basic === 21000 && (await C("salaryrevs").countDocuments({ uid: new ObjectId(P.acct._id), "old.basic": 20000, "now.basic": 21000 })) === 1, JSON.stringify(r.j));
   r = await call(P.hrEmp, "POST", `/api/employees/${P.hrEmp._id}/status`, { action: "left" });
   check("HR can't change their own status", r.status === 403, `${r.status} ${r.j.error}`);
   for (const key of ["branchMgr", "fin", "md"]) {
@@ -231,6 +238,14 @@ try {
   r = await call(S.hr, "PUT", `/api/users/${S.hr._id}`, { role: "md" });
   check("the last company HR can't step down", r.status === 400 || r.status === 409, `${r.status} ${r.j.error}`);
   await call(S.hr, "PUT", `/api/employees/${P.hrEmp._id}`, await form("hrEmp", pos("hr")));
+  // an HR login that also holds HR role rows (from the old branch limits, or given by hand) really stops being HR
+  const hrRole = await C("roles").findOne({ cid, key: "hr_admin" });
+  const left = mk("Leftover HR", { role: "hr", bscope: ["Pune"] });
+  await C("users").insertOne(left);
+  await C("userroles").insertMany([{ cid, uid: left._id, roleId: hrRole._id, scope: "branch", scopeId: new ObjectId(B.Pune), src: "migration" }, { cid, uid: left._id, roleId: hrRole._id, scope: "company" }]);
+  check("(before) they are HR", (await call(left, "GET", "/api/employees")).status === 200);
+  r = await call(S.hr, "PUT", `/api/users/${left._id}`, { role: "fin" });
+  check("changed to Finance: every HR role row is gone", r.status === 200 && (await C("userroles").countDocuments({ uid: left._id, roleId: hrRole._id })) === 0 && (await call(left, "GET", "/api/users")).status === 403 && (await call(left, "GET", "/api/dashboard")).j.seePay === false, `${r.status} ${r.j.error}`);
   r = await call(S.hr, "POST", "/api/users", { name: "Login Finance", email: "lf@roles-e2e.test", role: "fin" });
   await C("users").updateOne({ email: "lf@roles-e2e.test" }, { $set: { active: true } });
   check("a login-only Finance account works from the start", r.status === 200 && r.j.emailed === false && (await call(r.j.id, "GET", "/api/dashboard")).j.seeTotals === true, `${r.status} ${r.j.error}`);
@@ -263,6 +278,8 @@ try {
   const [w, l, b] = await Promise.all(["w", "l", "b"].map((q) => C("users").findOne({ email: `${q}@imp-roles.test` })));
   const goa = await C("branches").findOne({ cid, name: "Goa" }), night = await C("teams").findOne({ cid, name: "Night" });
   check("people, team, manager, lead and branch head are all set", !!w && String(w.mgr) === String(b?._id) && String(w.teamId) === String(night?._id) && w.gender === "m" && String(night?.lead) === String(l?._id) && String(goa?.head) === String(b?._id), JSON.stringify({ r: r.j.results, link: link.j.results, goa: goa?.head, lead: night?.lead }));
+  r = await call(S.hr, "POST", "/api/employees/import", { dryRun: false, link: true, rows: [{ _row: 9, name: "The Director", email: "md@roles-e2e.test", posn: "Employee" }, { _row: 10, name: "Imp Worker", email: "w@imp-roles.test", mgr: "I1" }] });
+  check("the second pass can't strip an MD of the role or make someone their own manager", /change it on their page/.test(err(r, 9)) && /report to themselves/.test(err(r, 10)) && (await call(P.md, "GET", "/api/dashboard")).status === 200, JSON.stringify(r.j.results));
   check("a branch HR can't use the import", (await call(P.branchHr, "POST", "/api/employees/import", { dryRun: true, rows: [rows[0]] })).status === 403);
 
   console.log("\n[12] Removing someone");

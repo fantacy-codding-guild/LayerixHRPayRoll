@@ -15,7 +15,7 @@
  *   - the person restoring always keeps their own account;
  *   - only someone who may manage roles company-wide can restore (lib/dataexport.ts requireBackupAccess);
  *   - every record is checked against its schema, and fields the schema doesn't know are dropped;
- *   - the restorer's own role, status and role assignments are never taken from the file;
+ *   - the restorer's own role, status, role assignments, pay and bank details are never taken from the file;
  *   - audit rows are never deleted: the backup's are added marked imp (imported), and the restore itself is audited;
  *   - PAN and bank numbers must be readable in the file (as the export writes them) or sealed with this company's own
  *     key; anything else that looks encrypted is dropped, so the restore can't be used to decrypt foreign values.
@@ -28,6 +28,7 @@
  *     and cancelled history is restored as it was;
  *   - this company's data key is never replaced.
  */
+import { OWN_PAY } from "./ownpay";
 import mongoose from "mongoose";
 import { randomBytes } from "node:crypto";
 import { Readable } from "node:stream";
@@ -46,7 +47,7 @@ const STAGE = "restorestage";
 const NEVER = new Set(["devices", "ratelimits", "signups", STAGE]);
 const LOGIN = ["pw", "mfa", "otp", "otpExp", "otpTries", "otpAt", "fails", "lockTo", "tv"];
 const SECRET = ["pan", "acc"]; // users: readable in the backup, encrypted at rest
-const ACCESS = ["role", "fin", "active", "exited"]; // the restorer's own: always the current values
+const OWN = ["role", "fin", "active", "exited", ...OWN_PAY]; // the restorer's own access, pay and bank details: always the current values
 const APPROVAL = ["ok", "okBy", "okBn", "okAt", "pending"];
 // what a bank layout or storage setting approval covers: change any of these and it needs approving again
 const APPROVED: Record<string, string[]> = {
@@ -209,9 +210,9 @@ export async function finishRestore(u: SessionUser, rid: string) {
           }
         }
         if (col === "users") {
-          // the restorer's own role and status always stay as they are now
+          // the restorer's own role, status, pay and bank details always stay as they are now
           const me: A = await c.findOne({ _id: new ObjectId(String(u._id)), cid }, { session });
-          if (me) for (const d of docs) if (String(d._id) === String(me._id) || d.email === me.email) for (const k of ACCESS) { if (me[k] === undefined) delete d[k]; else d[k] = me[k]; }
+          if (me) for (const d of docs) if (String(d._id) === String(me._id) || d.email === me.email) for (const k of OWN) { if (me[k] === undefined) delete d[k]; else d[k] = me[k]; }
         }
         if (col === "userroles") {
           // and so do their role assignments: the file's are ignored, the current ones are kept

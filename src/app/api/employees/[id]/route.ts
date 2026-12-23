@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { SalaryRev, User, SAFE } from "@/lib/models";
+import { User, SAFE } from "@/lib/models";
 import { handler, body, ok, HttpError } from "@/lib/api";
 import { empEditZ } from "@/lib/validate";
 import { dropSession, requireHrAdmin } from "@/lib/auth";
@@ -9,6 +9,8 @@ import { ensureOrgV2 } from "@/lib/orgauto";
 import { positionOf, setPosition } from "@/lib/position";
 import { can, hasCompanyWide } from "@/lib/permissions";
 import { audit } from "@/lib/audit";
+import { changesPay, OWN_PAY_MSG } from "@/lib/ownpay";
+import { notePayEdit } from "@/lib/revision";
 
 type Ctx = { params: Promise<{ id: string }> };
 
@@ -61,11 +63,7 @@ export const PUT = handler(async (req: Request, { params }: Ctx) => {
   // without salary.view the form never received pay or bank fields, so keep what is stored
   if (!can(actor, "salary.view", targetOf(e))) for (const k of PAY) if (k in d) (d as Record<string, unknown>)[k] = before[k];
   // HR people can be employees too: nobody changes their own pay or bank details
-  if (String(e._id) === String(u._id)) {
-    const own = ["basic", "hra", "ta", "sp", "payFreq", "bank", "acc", "ifsc"].filter((k) => norm(before[k] || "") !== norm((d as Record<string, unknown>)[k] || ""));
-    if (own.length || JSON.stringify((before.extras as { k: string; a: number }[] ?? []).map((x) => [x.k, x.a])) !== JSON.stringify(d.extras.map((x) => [x.k, x.a])))
-      throw new HttpError(403, "Someone else in HR must change your own pay or bank details");
-  }
+  if (String(e._id) === String(u._id) && changesPay(before, d)) throw new HttpError(403, OWN_PAY_MSG);
   // seeing team pay is role management: only company-wide role.manage may change it
   if (!hasCompanyWide(actor, "role.manage")) delete d.seeSal;
   // plain-text log of what actually changed (salary changes are the important ones)
@@ -80,8 +78,7 @@ export const PUT = handler(async (req: Request, { params }: Ctx) => {
   Object.assign(e, { branch: place.branch, dept: place.dept, branchId: place.branchId || undefined, deptId: place.deptId || undefined, teamId: place.teamId || undefined });
   await e.save();
   // a pay change made here is kept in the salary history too (no arrears: use Salary revisions for a backdated change)
-  if (["basic", "hra", "ta", "sp"].some((k) => norm(before[k]) !== norm((e as unknown as Record<string, unknown>)[k])))
-    await SalaryRev.create({ cid: u.cid, uid: e._id, eff: new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 7), old: { basic: before.basic, hra: before.hra, ta: before.ta, sp: before.sp }, now: { basic: e.basic, hra: e.hra, ta: e.ta, sp: e.sp }, why: "Changed on the employee page", by: u._id, bn: u.name });
+  await notePayEdit(u, e, before, "Changed on the employee page");
   dropSession(String(e._id));
   await audit(u, "update", "employee", e._id, `${e.name}: ${changes.join("; ") || "no field changes"}`);
   if (position) await setPosition(u, actor, e, position); // last: it may take away or give access

@@ -57,7 +57,7 @@ export default function Users() {
                   </td>
                   <td>
                     <select value={u.role} disabled={u._id === me} onChange={(e) => change(u, e.target.value)} className={inputCls + " !w-52 !py-1.5"}>
-                      <option value="hr">{roleLabel.hr}</option>
+                      <option value="hr">{u.role === "hr" && u.bscope?.length ? `Branch HR (${u.bscope.join(", ")})` : roleLabel.hr}</option>
                       <option value="fin">{roleLabel.fin}</option>
                       <option value="md">{roleLabel.md}</option>
                     </select>
