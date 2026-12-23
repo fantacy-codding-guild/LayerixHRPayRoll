@@ -2,7 +2,7 @@
 // statutory helpers (statrates) and pay periods (periods). Whole rupees, as payslips store them.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { compute } from "../src/lib/payroll.ts";
+import { compute, emiForMonth, loanOutstanding } from "../src/lib/payroll.ts";
 import { codeWages, gratuity, lwfFor, overtimePay, pfRates, serviceYears, statutoryBonus } from "../src/lib/statrates.ts";
 import { mergeMonth, periodLabel, periodsOf } from "../src/lib/periods.ts";
 
@@ -148,4 +148,17 @@ test("gratuity on Code wages: Rs 20,000 instead of Rs 12,000 basic, 5 years", ()
   assert.equal(w, 20000);
   assert.equal(gratuity(w, "2021-01-01", "2026-01-01").amt, 57692);     // 15/26 x 20,000 x 5
   assert.equal(gratuity(12000, "2021-01-01", "2026-01-01").amt, 34615); // the old figure, on basic
+});
+
+test("loan EMI: the last month takes the rest, never more than is owed, never negative", () => {
+  const loan = (d) => ({ st: "paid", d: { amt: 10000, months: 3, emi: 3334, start: "2026-06", ...d } });
+  const months = ["2026-05", "2026-06", "2026-07", "2026-08", "2026-09"], all = (l) => months.map((m) => emiForMonth(l, m));
+  assert.deepEqual(all(loan()), [0, 3334, 3334, 3332, 0]);
+  assert.equal(loanOutstanding(loan(), "2026-07"), 3332);
+  assert.deepEqual(all(loan({ emi: 6000 })), [0, 6000, 4000, 0, 0]); // recovered early
+  assert.deepEqual(all(loan({ emi: -50000 })), [0, 3334, 3334, 3332, 0]); // a bad EMI is worked out again
+  assert.deepEqual(all(loan({ amt: -10000, emi: undefined })), [0, 0, 0, 0, 0]);
+  // fixed payslip: Rs 30,000 a month with this loan's EMI
+  const c = compute(S30, { m: "2026-08", wd: 30, lop: 0, ceiling: true, ptax: 200, emi: emiForMonth(loan({ emi: -50000 }), "2026-08") });
+  assert.deepEqual([c.gross, c.pfE, c.net], [30000, 1800, 24668]); // 30000 - 1800 - 200 - 3332
 });

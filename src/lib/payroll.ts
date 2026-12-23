@@ -79,11 +79,12 @@ export const payrollFilter = (cid: unknown, m: string, needBasic = true) => ({
 type LoanLike = { d?: { amt?: number; months?: number; emi?: number; start?: string }; st?: string };
 export function emiForMonth(l: LoanLike, m: string) {
   const d = l.d;
-  if (!d || l.st !== "paid" || !d.start || !d.months || !d.amt) return 0;
+  if (!d || l.st !== "paid" || !d.start || !d.months || !d.amt || d.amt < 0) return 0;
   const i = monthsBetween(d.start, m);
   if (i < 0 || i >= d.months) return 0;
-  const emi = d.emi || Math.ceil(d.amt / d.months);
-  return i === d.months - 1 ? d.amt - emi * (d.months - 1) : emi;
+  const emi = d.emi && d.emi > 0 ? d.emi : Math.ceil(d.amt / d.months);
+  const left = Math.max(0, d.amt - emi * i); // never more than is still owed, and never an EMI that adds to the salary
+  return i === d.months - 1 ? left : Math.min(emi, left);
 }
 export const loanOutstanding = (l: LoanLike, upToMonth: string) => {
   const d = l.d;

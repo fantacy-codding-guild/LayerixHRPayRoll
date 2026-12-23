@@ -15,18 +15,9 @@ const text = (k: string, v: unknown) => {
 /** Would `next` change any pay or bank field of `now`? Fields that `next` doesn't mention stay as they are. */
 export const changesPay = (now: Rec, next: Rec) => OWN_PAY.some((k) => k in next && text(k, now[k]) !== text(k, next[k]));
 
-/** Records about one person that decide their pay, claims or access. In a restore, the restorer's own stay as they are now. */
-export const OWN_ROWS = ["userroles", "payslips", "reqs", "salaryrevs", "fnfs"];
-
 /**
- * May a backup add this record about the person restoring it? Only settled history that can't lead to a payment or an
- * approval: paid payslips, closed requests, and salary revisions without their arrears (cleared here, on the record).
+ * Collections with records about one person that decide their pay, claims, leave or access. When someone restores a
+ * backup, their own stay exactly as they are here and the file's are not used at all: anything let through could be
+ * edited to raise their own pay. Someone else in HR can add them from the same file.
  */
-export function ownHistory(col: string, d: Rec): boolean {
-  if (col === "payslips") return d.paid === true;
-  if (col === "reqs") return ["rejected", "cancelled", "paid", "open", "answered", "closed"].includes(String(d.st)); // open / answered = help desk
-  if (col !== "salaryrevs") return false; // roles and settlements are never taken
-  if (d.arrTotal) d.why = `${d.why ? `${d.why}. ` : ""}Arrears of Rs ${d.arrTotal} in the backup were not carried over`;
-  d.arr = []; d.arrTotal = 0;
-  return true;
-}
+export const OWN_ROWS = ["userroles", "payslips", "reqs", "salaryrevs", "fnfs", "atts", "expenselines", "payables"];

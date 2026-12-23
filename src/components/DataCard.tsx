@@ -143,7 +143,7 @@ export function DataCard() {
                 </label>
                 <label className="flex items-start gap-2">
                   <input type="radio" className="mt-1" checked={mode === "replace"} onChange={() => setMode("replace")} />
-                  <span><b>Replace everything.</b> The company&apos;s records become exactly the backup&apos;s; anything added since is removed. Your own role, pay, payslips and claims stay as they are now. A copy of the current data is downloaded to your computer first. The audit log is kept.</span>
+                  <span><b>Replace everything.</b> The company&apos;s records become exactly the backup&apos;s; anything added since is removed. Your own role, pay, payslips, attendance and claims stay as they are now. A copy of the current data is downloaded to your computer first. The audit log is kept.</span>
                 </label>
               </fieldset>
               {!!b.files?.length && (
@@ -170,7 +170,7 @@ export function DataCard() {
             <div className="mt-4 rounded-lg border border-accent-100 bg-accent-50 p-3 text-sm text-slate-700">
               <p className="font-medium">Restore finished ({result.mode === "replace" ? "replace everything" : "add missing only"})</p>
               <p className="mt-1">{SHOW.filter(([c]) => result.counts[c]?.added).map(([c, l]) => `${result.counts[c].added} ${l}`).join(" · ") || "No new records"}{result.files ? ` · ${result.files.added} files added` : ""}</p>
-              {!!result.own && <p className="mt-1">{result.own} {result.own === 1 ? "record" : "records"} about you in the file {result.own === 1 ? "was" : "were"} not used: nobody can restore their own pay, claims or role.</p>}
+              {!!result.own && <p className="mt-1">{result.own} {result.own === 1 ? "record" : "records"} about you in the file {result.own === 1 ? "was" : "were"} not used: nobody can restore their own pay, claims, attendance or role. If any are missing here, ask someone else in HR to restore the same file with <b>Add missing only</b>.</p>}
             </div>
           )}
         </div>

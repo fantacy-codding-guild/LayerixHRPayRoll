@@ -204,11 +204,11 @@ try {
 
   console.log("\n[9b] one-click restore");
   const rs = (body, who = hrSid) => fetch(`${BASE}/api/company/restore`, { method: "POST", headers: { cookie: who, "content-type": "application/json" }, body: JSON.stringify(body) }).then(async (x) => ({ status: x.status, j: await x.json().catch(() => ({})) }));
-  const restore = async (mode) => {
-    const st = await rs({ step: "start", mode, files: false, company: ex.meta?.company, exportedAt: ex.exportedAt });
+  const restore = async (mode, who = hrSid) => {
+    const st = await rs({ step: "start", mode, files: false, company: ex.meta?.company, exportedAt: ex.exportedAt }, who);
     if (st.status !== 200) return st;
-    for (const [col, docs] of Object.entries(ex.collections)) if (st.j.cols.includes(col)) await rs({ step: "docs", rid: st.j.rid, col, docs });
-    return rs({ step: "finish", rid: st.j.rid });
+    for (const [col, docs] of Object.entries(ex.collections)) if (st.j.cols.includes(col)) await rs({ step: "docs", rid: st.j.rid, col, docs }, who);
+    return rs({ step: "finish", rid: st.j.rid }, who);
   };
   r = await rs({ step: "start", mode: "merge", files: false }, await sid(oldHr, false));
   check("restore without two-step login -> 403", r.status === 403, `status ${r.status}`);
@@ -272,6 +272,10 @@ try {
     const nov = { _id: new ObjectId(), ...own1, m: "2026-11", net: 1000, gross: 1000, pub: true, paid: false, payDate: "2026-12-01" };
     await C("reqs").insertOne(loan);
     await C("payslips").insertOne(nov);
+    const absent = { _id: new ObjectId(), ...own1, d: "2026-12-01", s: "A", by: oldEmp._id };
+    await C("atts").insertOne(absent);
+    const sent = { _id: new ObjectId(), ...own1, source: "expense", sourceId: new ObjectId(), amount: 700, status: "released", batchId: new ObjectId(), hist: [] };
+    await C("payables").insertOne(sent);
     const plant = (col, d) => { const _id = new ObjectId(); forged2.collections[col] = [...(forged2.collections[col] ?? []), { _id: oid(_id), ...d }]; return _id; };
     const revId = plant("salaryrevs", { ...ownF, eff: "2026-12", why: "Raise", arr: [{ m: "2026-11", a: 900000 }], arrTotal: 900000 });
     const fnfId = plant("fnfs", { ...ownF, m: "2026-12", st: "approved", net: 900000, lines: [{ k: "x", n: "Bonus", t: "e", a: 900000 }] });
@@ -279,8 +283,11 @@ try {
     const nov2Id = plant("payslips", { ...ownF, m: "2026-11", net: 999999, pub: true, paid: true });
     const octId = plant("payslips", { ...ownF, m: "2026-10", net: 5000, pub: true, paid: true });
     const claimId = plant("reqs", { ...ownF, ty: "exp", st: "approved", d: { apAmt: 900000, lines: [] } });
-    const oldReqId = plant("reqs", { ...ownF, ty: "reimb", st: "rejected", d: { amt: 100, cat: "Travel" } });
+    const loan2Id = plant("reqs", { ...ownF, ty: "loan", st: "paid", d: { amt: 100, months: 12, emi: -50000, start: "2026-12" } });
+    const attId = plant("atts", { ...ownF, d: "2026-12-01", s: "P" });
+    const ownPayId = plant("payables", { ...ownF, source: "expense", sourceId: oid(new ObjectId()), amount: 900000, status: "approved" });
     const empClaimId = plant("reqs", { cid: oid(oldCid), uid: oid(oldEmp._id), ty: "reimb", st: "approved", d: { amt: 5000, cat: "Travel" } });
+    const empSlipId = plant("payslips", { cid: oid(oldCid), uid: oid(oldEmp._id), m: "2026-09", net: 1234, pub: true, paid: false });
     ex = forged2;
     r = await restore("replace");
     ex = real;
@@ -288,13 +295,30 @@ try {
     check("  the restorer's own role is never taken from the file", (await C("users").findOne({ _id: oldHr._id }))?.role === "hr");
     const own = await C("users").findOne({ _id: oldHr._id });
     check("  nor their own pay or bank account", !!own && own.basic !== 990000 && !own.acc && own.ifsc !== "EVIL0000001", JSON.stringify({ basic: own?.basic, ifsc: own?.ifsc }));
-    const rev = await C("salaryrevs").findOne({ _id: revId });
-    check("  no arrears, settlement, unpaid payslip or approved claim of their own from the file", rev?.arrTotal === 0 && !rev.arr.length && /not carried over/.test(rev.why) && !(await C("fnfs").findOne({ _id: fnfId })) && !(await C("payslips").findOne({ _id: decId })) && !(await C("reqs").findOne({ _id: claimId })), JSON.stringify(rev ?? {}).slice(0, 160));
-    check("  their settled history is added", !!(await C("payslips").findOne({ _id: octId })) && !!(await C("reqs").findOne({ _id: oldReqId })));
-    check("  leaving their loan or payslip out of the file doesn't remove it", !!(await C("reqs").findOne({ _id: loan._id, st: "paid" })) && (await C("payslips").findOne({ _id: nov._id }))?.net === 1000 && !(await C("payslips").findOne({ _id: nov2Id })));
-    check("  and the result says how many were not used", r.j.own === 4, `own ${r.j.own}`);
-    const hc = await C("payables").findOne({ sourceId: empClaimId }), hs = await C("payables").findOne({ sourceId: nov._id });
-    check("  an approved claim or payslip without a payment record is on hold", hc?.status === "held" && hc.amount === 5000 && /backup/.test(hc.holdReason) && hs?.status === "held" && hs.amount === 1000, JSON.stringify({ hc: hc?.status, hs: hs?.status }));
+    const planted1 = { salaryrevs: revId, fnfs: fnfId, payslips: { $in: [decId, nov2Id, octId] }, reqs: { $in: [claimId, loan2Id] }, atts: attId, payables: ownPayId };
+    const got = [];
+    for (const [c, id] of Object.entries(planted1)) if (await C(c).findOne({ _id: id })) got.push(c);
+    check("  nothing about the restorer comes from the file: arrears, settlement, payslips, claims, loans, attendance, payments", !got.length, got.join(", "));
+    check("  leaving their loan, payslip or absence out of the file doesn't remove it", !!(await C("reqs").findOne({ _id: loan._id, st: "paid" })) && (await C("payslips").findOne({ _id: nov._id }))?.net === 1000 && (await C("atts").findOne({ _id: absent._id }))?.s === "A");
+    const sent2 = await C("payables").findOne({ _id: sent._id });
+    check("  their payment in a batch the backup doesn't have is on hold", sent2?.status === "held" && !sent2.batchId && sent2.amount === 700, JSON.stringify(sent2 ?? {}).slice(0, 160));
+    check("  and the result says how many were not used", r.j.own === 9, `own ${r.j.own}`);
+    const hc = await C("payables").findOne({ sourceId: empClaimId });
+    const hs = await C("payables").findOne({ sourceId: empSlipId });
+    check("  an approved claim or published payslip without a payment record is on hold", hc?.status === "held" && hc.amount === 5000 && /backup/.test(hc.holdReason) && hs?.status === "held" && hs.amount === 1234, JSON.stringify({ hc: hc?.status, hs: hs?.status }));
+    // someone else in HR adds the first one's records from the same file
+    const hr2 = { _id: new ObjectId(), cid: oldCid, email: "hr2@older-e2e.test", name: "Second HR", role: "hr", active: true, exited: false, tv: 0 };
+    await C("users").insertOne(hr2);
+    const small = JSON.parse(JSON.stringify(real)); // an honest file: one paid payslip of the first HR
+    const augId = new ObjectId();
+    small.collections.payslips = [...(small.collections.payslips ?? []), { _id: oid(augId), ...ownF, m: "2026-08", net: 5000, pub: true, paid: true }];
+    ex = small;
+    r = await restore("merge");
+    check("their own missing payslip is not added by themselves", r.status === 200 && r.j.own === 1 && !(await C("payslips").findOne({ _id: augId })), JSON.stringify(r.j).slice(0, 160));
+    r = await restore("merge", await sid(hr2));
+    check("  but someone else in HR can add it", r.status === 200 && r.j.own === 0 && !!(await C("payslips").findOne({ _id: augId })), JSON.stringify(r.j).slice(0, 160));
+    ex = real;
+    await C("users").deleteOne({ _id: hr2._id });
     const e2 = await C("users").findOne({ _id: oldEmp._id });
     check("  fields the schema doesn't know are dropped", !!e2 && !("evil" in e2));
     check("  another company's encrypted value is dropped, never opened", !!e2 && !e2.pan, String(e2?.pan).slice(0, 40));
@@ -321,7 +345,7 @@ try {
     await C("users").deleteOne({ _id: otherId });
     await C("users").insertOne(saved);
     for (const c of ["userroles", "salaryrevs"]) await C(c).updateMany({ cid: oldCid, uid: otherId }, { $set: { uid: oldHr._id } });
-    for (const c of ["reqs", "payslips", "payables"]) await C(c).deleteMany({ cid: oldCid, uid: { $in: [otherId, oldHr._id] } });
+    for (const c of ["reqs", "payslips", "payables", "atts"]) await C(c).deleteMany({ cid: oldCid, uid: { $in: [otherId, oldHr._id] } });
   }
   // --- Phase 9: two-step login required for HR, Finance and the owner -----------------------------------------------
   {

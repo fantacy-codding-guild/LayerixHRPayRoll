@@ -16,8 +16,8 @@
  *   - only someone who may manage roles company-wide can restore (lib/dataexport.ts requireBackupAccess);
  *   - every record is checked against its schema, and fields the schema doesn't know are dropped;
  *   - the restorer's own role, status, role assignments, pay and bank details are never taken from the file, and their
- *     own payslips, requests, salary revisions and settlement stay as they are now: the file only adds settled history
- *     (lib/ownpay.ts ownHistory), so a restore can't be used to approve or raise your own pay;
+ *     own payslips, requests, attendance, payments and so on (lib/ownpay.ts OWN_ROWS) stay as they are now. The file's
+ *     are not used, so a restore can't approve or raise your own pay; someone else in HR can add them from the same file;
  *   - audit rows are never deleted: the backup's are added marked imp (imported), and the restore itself is audited;
  *   - PAN and bank numbers must be readable in the file (as the export writes them) or sealed with this company's own
  *     key; anything else that looks encrypted is dropped, so the restore can't be used to decrypt foreign values.
@@ -31,7 +31,7 @@
  *     payment record gets one that is on hold;
  *   - this company's data key is never replaced.
  */
-import { OWN_PAY, OWN_ROWS, ownHistory } from "./ownpay";
+import { OWN_PAY, OWN_ROWS } from "./ownpay";
 import mongoose from "mongoose";
 import { randomBytes } from "node:crypto";
 import { Readable } from "node:stream";
@@ -146,6 +146,13 @@ const BATCH_KEYS = ["no", "items", "total", "st", "ledger", "mode", "by", "rby",
 const PAY_OPEN = ["approved", "batched", "released"], BATCH_OPEN = ["sent", "prepared", "released"];
 const RESTORED = "Restored from a backup: check it before paying";
 
+/** Take a payment out of its batch and put it on hold until someone checks it. */
+function hold(d: A, u: SessionUser) {
+  for (const k of ["batchId", "lineRef", "mode", "releasedBy"]) delete d[k];
+  d.status = "held"; d.holdReason = RESTORED;
+  d.hist = [...(Array.isArray(d.hist) ? d.hist : []), { st: "held", by: new ObjectId(String(u._id)), bn: u.name, at: new Date(), note: RESTORED }];
+}
+
 const same = (a: A, b: A, keys: string[]) => keys.every((k) => JSON.stringify(a?.[k] ?? null) === JSON.stringify(b?.[k] ?? null));
 
 export async function finishRestore(u: SessionUser, rid: string) {
@@ -212,11 +219,7 @@ export async function finishRestore(u: SessionUser, rid: string) {
           const cur = new Map((await c.find({ cid }, { session }).toArray()).map((x: A) => [String(x._id), x]));
           for (const d of docs) {
             const was = cur.get(String(d._id));
-            if (col === "payables" && PAY_OPEN.includes(d.status) && !(was && same(was, d, PAY_KEYS))) {
-              for (const k of ["batchId", "lineRef", "mode", "releasedBy"]) delete d[k];
-              d.status = "held"; d.holdReason = RESTORED;
-              d.hist = [...(Array.isArray(d.hist) ? d.hist : []), { st: "held", by: new ObjectId(String(u._id)), bn: u.name, at: new Date(), note: RESTORED }];
-            }
+            if (col === "payables" && PAY_OPEN.includes(d.status) && !(was && same(was, d, PAY_KEYS))) hold(d, u);
             if (col === "batches" && BATCH_OPEN.includes(d.st) && !(was && same(was, d, BATCH_KEYS))) {
               d.st = "cancelled"; d.why = "Restored from a backup: prepare the payments again";
             }
@@ -227,18 +230,19 @@ export async function finishRestore(u: SessionUser, rid: string) {
           if (me) for (const d of inFile) for (const k of OWN) { if (me[k] === undefined) delete d[k]; else d[k] = me[k]; }
         }
         if (OWN_ROWS.includes(col)) {
-          // and so do their role assignments, payslips, requests, revisions and settlement: the current ones are kept,
-          // and the file only adds settled history
+          // and so do their own records: the current ones are kept, the file's are not used
           const here: A[] = await c.find({ cid, uid: new ObjectId(String(u._id)) }, { session }).toArray();
           const ids = new Set(here.map((d) => String(d._id)));
-          const period = (d: A) => `${d.m}|${d.ps ?? ""}`, paidFor = new Set(here.map(period)); // one payslip per person per period
-          const fresh = docs.filter((d) => !ids.has(String(d._id)));
-          const about = fresh.filter((d) => mine.has(String(d.uid)));
-          const past = about.filter((d) => !(col === "payslips" && paidFor.has(period(d))) && ownHistory(col, d));
-          own += about.length - past.length;
-          const next = [...fresh.filter((d) => !mine.has(String(d.uid))), ...past.map((d) => ({ ...d, uid: myId })), ...(mode === "replace" ? here.map((d) => ({ ...d, uid: myId })) : [])];
+          const file = [...docs];
+          const about = (d: A) => mine.has(String(d.uid)) || ids.has(String(d._id));
+          own += file.filter((d) => about(d) && !ids.has(String(d._id))).length;
           docs.length = 0;
-          for (const d of next) docs.push(d);
+          for (const d of file) if (!about(d)) docs.push(d);
+          if (mode === "replace") for (const d of here) {
+            // a payment of theirs that is in a batch stays there only if the backup has it just the same
+            if (col === "payables" && d.batchId && PAY_OPEN.includes(d.status) && !file.some((f) => String(f._id) === String(d._id) && same(f, d, PAY_KEYS))) hold(d, u);
+            docs.push({ ...d, uid: myId });
+          }
         }
         if (col === "audits" || mode === "merge") {
           // add what isn't there yet (by id); audit rows are never removed
