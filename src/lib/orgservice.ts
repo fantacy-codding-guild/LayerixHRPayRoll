@@ -34,6 +34,17 @@ async function one(model: A, id: string, cid: unknown, label: string) {
   return d;
 }
 
+/** Someone put in charge of a unit who has no branch / department / team yet joins the one they head. Never moves anyone. */
+async function placeHead(cid: unknown, uid: unknown, unit: { branch?: A; dept?: A; team?: A }) {
+  const p: A = uid ? await User.findOne({ _id: uid, cid, role: "emp" }).select("branchId deptId teamId").lean() : null;
+  if (!p) return;
+  const set: A = {};
+  if (unit.branch && !p.branchId) Object.assign(set, { branchId: unit.branch._id, branch: unit.branch.name });
+  if (unit.dept && !p.deptId) Object.assign(set, { deptId: unit.dept._id, dept: unit.dept.name });
+  if (unit.team && !p.teamId && (!p.deptId || String(p.deptId) === String(unit.team.deptId))) set.teamId = unit.team._id;
+  if (Object.keys(set).length) await User.updateOne({ _id: p._id }, { $set: set });
+}
+
 // ---------------- branches ----------------
 async function saveBranch(u: SessionUser, d: z.infer<typeof branchZ>, id?: string) {
   await assertPerson(u.cid, d.head, "Branch head");
@@ -64,6 +75,7 @@ async function saveBranch(u: SessionUser, d: z.infer<typeof branchZ>, id?: strin
   }
   // always re-sync (idempotent): a save also repairs a missing head grant
   await syncHeadGrant(u.cid, u._id, "branch", b._id, b.active ? b.head : null, b.isMain);
+  await placeHead(u.cid, b.head, { branch: b });
   await syncCompanyLists(u.cid);
   await audit(u, id ? "update" : "create", "branch", b._id, id ? `${oldName}${oldName !== b.name ? ` -> ${b.name}` : ""}${b.isMain ? " (main)" : ""}${b.active ? "" : " deactivated"}` : `Added branch ${b.name}${b.isMain ? " (main)" : ""}`);
   return b;
@@ -85,6 +97,7 @@ async function saveDept(u: SessionUser, d: z.infer<typeof deptZ>, id?: string) {
   await x.save();
   if (oldName && oldName !== x.name) await User.updateMany({ cid: u.cid, deptId: x._id }, { $set: { dept: x.name } });
   await syncHeadGrant(u.cid, u._id, "dept", x._id, x.active ? x.head : null);
+  await placeHead(u.cid, x.head, { dept: x, branch: x.branchId ? await Branch.findById(x.branchId).select("name").lean() : null });
   await syncCompanyLists(u.cid);
   await audit(u, id ? "update" : "create", "department", x._id, id ? `${oldName}${oldName !== x.name ? ` -> ${x.name}` : ""}${x.active ? "" : " deactivated"}` : `Added department ${x.name}`);
   return x;
@@ -109,6 +122,7 @@ async function saveTeam(u: SessionUser, d: z.infer<typeof teamZ>, id?: string) {
     for (const m of members) dropSession(m);
   }
   await syncHeadGrant(u.cid, u._id, "team", t._id, t.active ? t.lead : null);
+  await placeHead(u.cid, t.lead, { team: t, dept: await Department.findById(t.deptId).select("name").lean() });
   await audit(u, id ? "update" : "create", "team", t._id, `${id ? "Updated" : "Added"} team ${t.name}${members ? ` (${members.length} members)` : ""}${t.active ? "" : " deactivated"}`);
   return t;
 }

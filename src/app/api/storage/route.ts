@@ -2,13 +2,13 @@ import mongoose from "mongoose";
 import { db } from "@/lib/db";
 import { Company, Payslip, User } from "@/lib/models";
 import { handler, ok } from "@/lib/api";
-import { requireStaff } from "@/lib/auth";
+import { requireHrAdmin } from "@/lib/auth";
 
 const LIMIT = 512 * 1024 * 1024; // MongoDB Atlas free tier (M0)
 
-// Database storage figures for the dashboard footer. HR administrators and MD/owner only.
+// Database storage figures for the dashboard footer. Company-wide HR only.
 export const GET = handler(async () => {
-  const u = await requireStaff();
+  const u = await requireHrAdmin();
   await db();
   const conn = mongoose.connection.db!;
   const s = await conn.command({ dbStats: 1, scale: 1 });

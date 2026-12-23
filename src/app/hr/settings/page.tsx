@@ -3,12 +3,11 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/client";
 import { Badge, Btn, Card, Check, Input, Msg, PageHeader, btnCls, inputCls } from "@/components/ui";
 import { useSubmit, type Any } from "@/components/hooks";
-import ListEditor from "@/components/ListEditor";
 import { Icon } from "@/components/icons";
 import { fmtDate } from "@/lib/fmt";
 import { PT_STATES } from "@/lib/ptrules";
 
-const TABS = ["Organisation", "Pay components", "Email", "Payroll options", "Backup"];
+const TABS = ["Pay components", "Email", "Payroll options", "Backup"];
 
 export default function Page() {
   const [tab, setTab] = useState(TABS[0]);
@@ -33,25 +32,11 @@ export default function Page() {
 
   return (
     <>
-      <PageHeader title="Settings" subtitle="Organisation, pay components, email and data safety." />
+      <PageHeader title="Settings" subtitle="Pay components, email, payroll options and data safety. Branches and departments are under Organisation and roles." />
       <div className="mb-4 flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1">
         {TABS.map((t) => <button key={t} onClick={() => { setTab(t); setMsg({ err: "", ok: "" }); }} className={`rounded-md px-3 py-1.5 text-sm font-medium ${tab === t ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>{t}</button>)}
       </div>
       <Msg err={msg.err} ok={msg.ok} />
-
-      {tab === "Organisation" && (
-        <div className="grid gap-6 lg:grid-cols-2">
-          <p className="rounded-lg border border-brand-200 bg-brand-50 px-4 py-3 text-sm text-brand-800 lg:col-span-2">
-            Branch heads, the main branch, teams and roles are now managed on <a href="/hr/org" className="font-semibold underline">Organisation and roles</a>.
-            {s.orgV2 ? " These lists are kept in step with it automatically and can't be edited here." : " The lists below are the old name lists, used until your data is migrated."}
-          </p>
-          {!s.orgV2 && <>
-          <Card title="Branches" subtitle="Used for holidays, manager access and reports"><ListEditor items={s.branches ?? []} onChange={(v) => setS({ ...s, branches: v })} placeholder="e.g. Bengaluru HQ" /></Card>
-          <Card title="Departments"><ListEditor items={s.departments ?? []} onChange={(v) => setS({ ...s, departments: v })} placeholder="e.g. Engineering" /></Card>
-          <div><Btn disabled={busy} onClick={() => save(["branches", "departments"], "Organisation")}>Save organisation</Btn></div>
-          </>}
-        </div>
-      )}
 
       {tab === "Pay components" && (
         <Card title="Custom pay components" subtitle="Extra earnings or deductions such as bonus, incentive, arrears or recoveries. Set each person's monthly amount on their profile, or type a one-off amount on the payslip.">

@@ -9,7 +9,7 @@ import { PAYABLE_TYPES, TYPE_LABEL, payAmount, payDetail } from "./consts";
 import { dec } from "./crypto";
 import { addMonths, isDate, todayIST } from "./dates";
 import { layout, sendBatch, sendMail } from "./mail";
-import { loadActor, reachFilter, targetOf } from "./org";
+import { loadActor, reachFilter, roleHolders, targetOf } from "./org";
 import { can, type Actor, type Perm } from "./permissions";
 import { splitByPerson } from "./separation";
 import { dueDateFor } from "./payouts";
@@ -233,7 +233,7 @@ async function inTxn<T>(fn: (s: mongoose.ClientSession) => Promise<T>): Promise<
 
 async function financeRecipients(cid: unknown) {
   const co: A = await Company.findById(cid).select("mail name").lean();
-  const fin = (await User.find({ cid, fin: true, active: true, exited: { $ne: true } }).select("email").lean()).map((x: A) => x.email);
+  const fin = (await roleHolders(cid, "finance")).map((h) => h.email);
   return { co, to: [...new Set([...(co?.mail?.financeEmail || "").split(",").map((s: string) => s.trim()).filter(Boolean), ...fin])] as string[] };
 }
 

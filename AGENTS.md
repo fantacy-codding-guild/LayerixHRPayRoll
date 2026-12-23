@@ -11,6 +11,7 @@ Plan and status of every phase: `docs/planning/master-plan-and-status.md`. Setup
 
 - `src/app/api/**/route.ts`: API routes. `src/app/hr`, `src/app/me`: HR / manager and employee pages.
 - `src/lib/`: all logic. Key files: `models.ts` (every schema), `auth.ts` (sessions), `org.ts` + `permissions.ts` (who may do what),
+  `positionkinds.ts` + `position.ts` ("Who is this person?": the one way access is given), `nav.ts` (menus by role),
   `payroll.ts` / `payservice.ts` (pay maths), `workflow.ts` (approvals), `payables.ts` (ledger), `crypto.ts` + `keys.ts` (encryption).
 - `tests/*.test.mjs`: unit tests (`npm test`). They import `.ts` files directly, so relative imports in tested libs need the `.ts` extension.
 - `scripts/e2e-*.mjs`: end-to-end suites. `scripts/migrate-*.mjs`: migrations (dry run by default).
@@ -22,6 +23,9 @@ Plan and status of every phase: `docs/planning/master-plan-and-status.md`. Setup
 - Wrap handlers in `handler()` from `lib/api.ts`, validate input with zod through `body()`, throw `HttpError` for user-facing errors.
 - Records still carry a company id (`cid`) from the multi-company design; keep every query limited to the caller's `cid`. Check access with `requirePerm` / `loadActor` + `can` / `reachFilter`,
   never by role name alone. `npm run e2e:tenancy` still checks that isolation.
+- `User.role` is only the account type (`emp` = has an employee record; `hr` / `md` / `fin` = login only). What someone may do comes from
+  the units they head and their `UserRole` rows: use `u.acc` (`accessOf`) for whole pages and `can` / `reachFilter` for records.
+- Branches, departments and teams live only in their own collections; `ensureOrgV2` converts an old name list by itself.
 - Write an `audit()` row for every change a person makes. Audit rows are never deleted.
 - Secrets (PAN, bank account, two-step keys, storage passwords) use the `secret` schema type (encrypted). Never log or email them.
 - Payroll changes need a test with a fixed expected payslip; statutory values are marked `CA-CONFIRM`; locked months are never edited.

@@ -260,6 +260,9 @@ try {
     xe2.pan = `v2:${co._id}:${sealed.split(":")[2]}`; // claims to be the other company's ciphertext
     const tplId = new ObjectId();
     forged2.collections.banktemplates = [...(forged2.collections.banktemplates ?? []), { _id: { $oid: String(tplId) }, cid: { $oid: String(oldCid) }, name: "Forged layout", format: "csv", columns: [{ header: "Acc", field: "acc" }], ok: true, okBy: { $oid: String(oldHr._id) }, okBn: "Someone" }];
+    const payId = new ObjectId(), batchId = new ObjectId();
+    forged2.collections.batches = [...(forged2.collections.batches ?? []), { _id: { $oid: String(batchId) }, cid: { $oid: String(oldCid) }, no: 999, items: [{ $oid: String(payId) }], total: 900000, ledger: true, st: "released", rby: { $oid: String(oldHr._id) } }];
+    forged2.collections.payables = [...(forged2.collections.payables ?? []), { _id: { $oid: String(payId) }, cid: { $oid: String(oldCid) }, uid: { $oid: String(oldEmp._id) }, source: "expense", sourceId: { $oid: String(new ObjectId()) }, amount: 900000, status: "released", batchId: { $oid: String(batchId) }, releasedBy: { $oid: String(oldHr._id) } }];
     const auditId = new ObjectId();
     forged2.collections.audits = [...(forged2.collections.audits ?? []), { _id: { $oid: String(auditId) }, cid: { $oid: String(oldCid) }, bn: "Ghost", a: "approve", e: "payroll", sm: "Planted history", at: { $date: new Date().toISOString() } }];
     ex = forged2;
@@ -272,6 +275,9 @@ try {
     check("  another company's encrypted value is dropped, never opened", !!e2 && !e2.pan, String(e2?.pan).slice(0, 40));
     const tpl = await C("banktemplates").findOne({ _id: tplId });
     check("  a bank layout from the file waits for approval", !!tpl && tpl.ok === false && !tpl.okBy, JSON.stringify(tpl ?? {}).slice(0, 120));
+    const fp = await C("payables").findOne({ _id: payId }), fb = await C("batches").findOne({ _id: batchId });
+    check("  a released payment from the file is put on hold, out of its batch", fp?.status === "held" && !fp.batchId && !fp.releasedBy && /backup/.test(fp.holdReason ?? ""), JSON.stringify(fp ?? {}).slice(0, 160));
+    check("  a released batch from the file is cancelled", fb?.st === "cancelled", JSON.stringify(fb ?? {}).slice(0, 120));
     const ar = await C("audits").findOne({ _id: auditId });
     check("  audit rows from the file are marked as imported", ar?.imp === true);
     await C("users").updateOne({ _id: oldEmp._id }, { $set: { pan: sealed } }); // put the real PAN back for later sections

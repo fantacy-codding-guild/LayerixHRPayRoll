@@ -1,4 +1,5 @@
-import { RE, emailZ } from "./validate";
+import { RE, emailZ } from "./validate.ts";
+import { positionFromText, positionInfo } from "./positionkinds.ts";
 
 export type Raw = Record<string, unknown>;
 export const str = (r: Raw, k: string) => String(r[k] ?? "").trim();
@@ -45,11 +46,30 @@ export function cleanEmp(r: Raw): { data?: Record<string, unknown>; error?: stri
   if (!em.success) err.push("a valid email is required (it is the login)");
   else d.email = em.data;
 
-  for (const [k, max] of [["eid", 20], ["desig", 60], ["dept", 60], ["branch", 60], ["loc", 60], ["bank", 60], ["pfNo", 30], ["esicNo", 20]] as const) {
+  for (const [k, max] of [["eid", 20], ["desig", 60], ["dept", 60], ["branch", 60], ["team", 60], ["mgr", 120], ["loc", 60], ["bank", 60], ["pfNo", 30], ["esicNo", 20]] as const) {
     const v = str(r, k);
     if (!v) continue;
     if (v.length > max) err.push(`${k} is too long (max ${max})`);
     else d[k] = v;
+  }
+
+  // who they are: a manager heads the unit named in their own row. Office roles see salaries or money, so a typing
+  // mistake in a file must never hand one out: HR adds those one at a time.
+  const pos = positionFromText(str(r, "posn"));
+  if (pos === null) err.push("role must be Employee, Team lead, Department manager or Branch manager");
+  else if (pos && positionInfo(pos).office) err.push(`${positionInfo(pos).label} can't be given from a file: leave Role empty here, then choose it on the person's page`);
+  else if (pos) {
+    d.posn = pos;
+    const need = { team_lead: "team", dept_manager: "dept", branch_manager: "branch" }[pos as string];
+    if (need && !str(r, need)) err.push(`a ${positionInfo(pos).label.toLowerCase()} needs the ${need === "dept" ? "department" : need} column filled`);
+  }
+  if (str(r, "team") && !str(r, "dept")) err.push("a team needs the department column filled");
+
+  const g = str(r, "gender").toLowerCase();
+  if (g) {
+    const v = ({ m: "m", male: "m", man: "m", f: "f", female: "f", woman: "f", o: "o", other: "o" } as Record<string, string>)[g];
+    if (v) d.gender = v;
+    else err.push("gender must be Female, Male or Other");
   }
 
   const doj = normDate(str(r, "doj"));

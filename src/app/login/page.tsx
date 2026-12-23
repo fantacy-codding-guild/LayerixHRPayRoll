@@ -16,8 +16,8 @@ export default function Login() {
   const { run, busy } = useSubmit();
   const setup = useApi<{ open: boolean }>("/api/auth/signup"); // first-time setup, only until the company exists
 
-  const enter = async (role: string) => {
-    r.replace(role === "emp" ? "/me" : "/hr");
+  const enter = async () => {
+    r.replace("/"); // sends each person to their own home page
     r.refresh();
     await new Promise((res) => setTimeout(res, 1500)); // keep the button locked while the page changes
   };
@@ -29,7 +29,7 @@ export default function Login() {
       try {
         const j = await api<{ role?: string; mfa?: boolean; ticket?: string }>("/api/auth/login", "POST", { email, password: pw });
         if (j.mfa && j.ticket) { setTicket(j.ticket); setPw(""); return; }
-        await enter(j.role ?? "emp");
+        await enter();
       } catch (x) { setErr((x as Error).message); }
     });
   };
@@ -40,7 +40,7 @@ export default function Login() {
       setErr("");
       try {
         const j = await api<{ role: string }>("/api/auth/mfa", "POST", { ticket, code });
-        await enter(j.role);
+        await enter();
       } catch (x) {
         const m = (x as Error).message;
         if (/timed out/i.test(m)) { setTicket(""); setCode(""); }

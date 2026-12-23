@@ -175,7 +175,7 @@ try {
 
   console.log("\n[7] Employee import creates missing branches and departments");
   const imp = (u, rows, dryRun) => call(u, "POST", "/api/employees/import", { dryRun, mode: "update", rows: rows.map((x, i) => ({ _row: i + 2, ...x })) });
-  // (a) before the organisation migration: a fresh company with empty name lists
+  // (a) a company still on the old name lists: the import converts it to Branch / Department records by itself
   const cid2 = new ObjectId();
   await C("companies").insertOne({ _id: cid2, name: "E2E Import Co", state: "Karnataka", branches: [], departments: [], mail: { invite: false, published: false, approvals: false } });
   const hr2 = { _id: new ObjectId(), cid: cid2, email: "hr@import-e2e.test", name: "Import HR", role: "hr", active: true, exited: false, tv: 0 };
@@ -201,7 +201,7 @@ try {
   check("the import and the new lists are audited", !!(await C("audits").findOne({ cid: cid2, e: "employee", a: "import" })) || !!(await C("audits").findOne({ cid: cid2, sm: /Employee import/ })), "");
   r = await imp(hr2, rows2, true);
   check("importing the same file again creates nothing new", r.status === 200 && !(r.j.adds ?? []).length, JSON.stringify(r.j.adds));
-  // (b) after the migration (this suite's company): real Branch / Department records, linked by id
+  // (b) this suite's company, already converted: people are linked to the records by id
   await C("companies").updateOne({ _id: cid }, { $unset: { state: 1 } });
   r = await imp(P.hr, [{ name: "Imp Zero", email: "zero@e2e.test", branch: "Hyderabad" }], false);
   check("after migration, without a company state: refused with a clear reason", r.status === 400 && /state/i.test(r.j.error ?? ""), JSON.stringify(r.j));

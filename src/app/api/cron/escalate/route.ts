@@ -3,6 +3,8 @@ import { Company, Req, User } from "@/lib/models";
 import { handler, ok } from "@/lib/api";
 import { authoriseCron } from "@/lib/cronauth";
 import { layout, mailOn, sendMail } from "@/lib/mail";
+import { roleHolders, targetOf } from "@/lib/org";
+import { holdsRole } from "@/lib/permissions";
 import { summary, TYPE_LABEL } from "@/lib/workflow";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -19,7 +21,7 @@ async function run(req: Request) {
     const days = co.mail?.escalateDays ?? 3;
     const cutoff = new Date(Date.now() - days * 86400e3);
     const reqs = await Req.find({ cid: co._id, st: "pending", createdAt: { $lte: cutoff } }).limit(1000);
-    const hr = (await User.find({ cid: co._id, role: "hr", active: true }).select("email").lean()).map((u: A) => u.email);
+    const hr = reqs.length ? await roleHolders(co._id, "hr_admin") : [];
     const mail = await mailOn(co._id, "approvals");
     for (const r of reqs) {
       const i = r.steps.findIndex((s: A) => s.st === "pending");
@@ -30,9 +32,9 @@ async function run(req: Request) {
       if (!won.modifiedCount) continue;
       flagged++;
       if (!mail) continue;
-      const emp: A = await User.findById(r.uid).select("name").lean();
+      const emp: A = await User.findById(r.uid).select("name mgr branchId deptId teamId branch dept").lean();
       const approver: A = step.uid ? await User.findById(step.uid).select("email").lean() : null;
-      const to = [...new Set([...hr, ...(approver?.email ? [approver.email] : [])])];
+      const to = [...new Set([...hr.filter((h) => holdsRole(h.actor, "hr_admin", targetOf(emp))).map((h) => h.email), ...(approver?.email ? [approver.email] : [])])];
       await sendMail(to, `Overdue: ${TYPE_LABEL[r.ty]} request from ${emp?.name ?? "an employee"}`,
         layout("Approval overdue", `This request has waited more than ${days} day(s) for ${step.un ?? "a decision"}. HR can now decide it directly.`, summary(r), { label: "Review request", path: "/approvals" }), { cid: co._id });
     }

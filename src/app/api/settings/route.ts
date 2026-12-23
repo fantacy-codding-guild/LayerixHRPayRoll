@@ -6,7 +6,7 @@ import { requireHrAdmin } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { claimInSalaryMsg, claimLikeEarnings } from "@/lib/separation";
 
-const KEYS = "orgV2 branches departments weeklyOff holidays leaveTypes components mail policy autoSync tdsAuto ptAuto lwfAuto epfo finFlow bonusPct minWage lockedMonths lastBackup";
+const KEYS = "branches departments weeklyOff holidays leaveTypes components mail policy autoSync tdsAuto ptAuto lwfAuto epfo finFlow bonusPct minWage lockedMonths lastBackup";
 
 export const GET = handler(async () => {
   const u = await requireHrAdmin();
@@ -22,11 +22,7 @@ export const PUT = handler(async (req: Request) => {
   if (d.components && dup(d.components.map((x) => x.k))) throw new HttpError(400, "Component keys must be unique");
   const claimy = claimLikeEarnings(d.components ?? []);
   if (claimy.length) throw new HttpError(400, claimInSalaryMsg(claimy)); // claims are paid through Payments, never in salary
-  if (d.branches && dup(d.branches)) throw new HttpError(400, "Branch names must be unique");
-  if (d.departments && dup(d.departments)) throw new HttpError(400, "Department names must be unique");
-  await db();
-  if ((d.branches || d.departments) && (await Company.exists({ _id: u.cid, orgV2: true })))
-    throw new HttpError(400, "Branches and departments are managed on the Organisation screen");
+  if (d.branches || d.departments) throw new HttpError(400, "Branches and departments are managed on the Organisation screen");
   const set: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(d)) {
     if (k === "mail" || k === "policy") for (const [kk, vv] of Object.entries(v as object)) set[`${k}.${kk}`] = vv;

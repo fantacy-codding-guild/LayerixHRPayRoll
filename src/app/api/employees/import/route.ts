@@ -2,10 +2,13 @@ import { z } from "zod";
 import { db } from "@/lib/db";
 import { User } from "@/lib/models";
 import { handler, body, ok } from "@/lib/api";
-import { requireHr, requireHrAdmin } from "@/lib/auth";
+import { requireHr, requireHrAdmin, type SessionUser } from "@/lib/auth";
 import { cleanEmp } from "@/lib/import";
-import { createUnits, planUnits } from "@/lib/importunits";
-import { resolveUnitIds } from "@/lib/org";
+import { createUnits, planUnits, teamsFor, type Named } from "@/lib/importunits";
+import { loadActor, resolveUnitIds } from "@/lib/org";
+import { ensureOrgV2 } from "@/lib/orgauto";
+import { positionReader, setPosition } from "@/lib/position";
+import { positionInfo, type Position, type PositionKind } from "@/lib/positionkinds";
 import { audit } from "@/lib/audit";
 import { employeeTemplate } from "@/lib/emptemplate";
 
@@ -13,8 +16,14 @@ const bodyZ = z.object({
   dryRun: z.boolean().default(false),
   mode: z.enum(["skip", "update"]).default("update"),
   rows: z.array(z.record(z.string(), z.unknown())).min(1).max(300),
+  // the page sends a big file in parts: `people` = every email and employee ID in the whole file, so "Reports To" can name
+  // someone in another part; `link` = the second pass, once everyone exists, that sets managers and heads
+  people: z.array(z.string().max(120)).max(4000).default([]),
+  link: z.boolean().default(false),
 });
 
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type A = any;
 type Res = { row: number; status: "created" | "updated" | "skipped" | "error"; msg?: string };
 
 // The Excel template (all columns, text-formatted number columns, a "How to fill" sheet).
@@ -29,14 +38,46 @@ export const GET = handler(async () => {
   });
 });
 
-// Bulk import. dryRun=true validates everything and writes nothing. Branches and departments named in the file that
-// don't exist yet are created on the real run (lib/importunits.ts); the check lists them first.
+const low = (v: unknown) => String(v ?? "").trim().toLowerCase();
+
+/** Second pass: who reports to whom, and who heads what. Everyone in the file exists by now. */
+async function linkPeople(u: SessionUser, parsed: { row: number; data?: Record<string, unknown> }[]) {
+  const out: Res[] = [];
+  const actor = await loadActor(u);
+  let n = 0;
+  for (const p of parsed) {
+    if (!p.data || (!p.data.mgr && !p.data.posn)) continue;
+    const e: A = await User.findOne({ cid: u.cid, email: p.data.email, role: "emp", deletedAt: { $exists: false } });
+    if (!e) continue; // the row failed in the first pass, and that error was already shown
+    try {
+      if (p.data.mgr) {
+        const ref = low(p.data.mgr);
+        const m: A = await User.findOne({ cid: u.cid, exited: { $ne: true }, deletedAt: { $exists: false }, ...(ref.includes("@") ? { email: ref } : { eid: { $regex: `^${ref.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}$`, $options: "i" } }) }).select("_id").lean();
+        if (!m) throw new Error(`Reports To: ${p.data.mgr} was not found`);
+        if (String(m._id) !== String(e.mgr ?? "")) await User.updateOne({ _id: e._id }, { $set: { mgr: m._id } });
+      }
+      if (p.data.posn) {
+        const kind = p.data.posn as PositionKind;
+        const pos: Position = { kind, branchIds: kind === "branch_manager" && e.branchId ? [String(e.branchId)] : [], deptId: kind === "dept_manager" && e.deptId ? String(e.deptId) : null, teamId: kind === "team_lead" && e.teamId ? String(e.teamId) : null };
+        await setPosition(u, actor, e, pos);
+      }
+      n++;
+    } catch (x) { out.push({ row: p.row, status: "error", msg: `Saved, but: ${(x as Error).message}` }); }
+  }
+  if (n) await audit(u, "import", "employee", u.cid, `Employee import: roles and managers set for ${n}`);
+  return out;
+}
+
+// Bulk import. dryRun=true validates everything and writes nothing. Branches, departments and teams named in the file
+// that don't exist yet are created on the real run (lib/importunits.ts); the check lists them first.
 export const POST = handler(async (req: Request) => {
   const u = await requireHrAdmin();
-  const { dryRun, mode, rows } = await body(req, bodyZ);
+  const { dryRun, mode, rows, people, link } = await body(req, bodyZ);
   await db();
+  if (!dryRun) await ensureOrgV2(u);
 
   const parsed = rows.map((r, i) => ({ row: Number(r._row) || i + 1, ...cleanEmp(r) }));
+  if (link) return ok({ results: dryRun ? [] : await linkPeople(u, parsed) });
   const named = (k: string) => parsed.flatMap((p) => (p.data?.[k] ? [String(p.data[k])] : []));
   const plan = await planUnits(u.cid, named("branch"), named("dept"));
   for (const p of parsed) {
@@ -50,6 +91,14 @@ export const POST = handler(async (req: Request) => {
       (e) => [e.eid as string, e.email as string]
     )
   );
+
+  // who "Reports To" may name: anyone in the file, or already here (employees, and HR or owner accounts by email)
+  const refs = new Set(people.map(low));
+  for (const p of parsed) if (p.data) { refs.add(low(p.data.email)); if (p.data.eid) refs.add(low(p.data.eid)); }
+  if (parsed.some((p) => p.data?.mgr)) for (const x of await User.find({ cid: u.cid, exited: { $ne: true }, deletedAt: { $exists: false } }).select("email eid").lean() as A[]) { refs.add(low(x.email)); if (x.eid) refs.add(low(x.eid)); }
+  const heads = new Map<string, number>(); // unit -> the row that already named its head
+
+  const position = parsed.some((p) => p.data?.posn) ? await positionReader(u.cid) : null;
 
   const out: Res[] = [];
   const seen = new Set<string>();
@@ -69,6 +118,22 @@ export const POST = handler(async (req: Request) => {
     if (eid && eidOwner.has(eid) && eidOwner.get(eid) !== email) {
       out.push({ row: p.row, status: "error", msg: `Employee ID ${eid} already belongs to ${eidOwner.get(eid)}` }); continue;
     }
+    const kind = p.data.posn as PositionKind | undefined;
+    if (p.data.mgr) {
+      const m = low(p.data.mgr);
+      if (m === email || (eid && m === low(eid))) { out.push({ row: p.row, status: "error", msg: "a person can't report to themselves" }); continue; }
+      if (!refs.has(m)) { out.push({ row: p.row, status: "error", msg: `Reports To: ${p.data.mgr} is not in this file or in the company (use their email or Employee ID)` }); continue; }
+    }
+    if (kind && kind !== "employee") {
+      const unit = kind === "branch_manager" ? `branch ${p.data.branch}` : kind === "dept_manager" ? `department ${p.data.dept}` : `team ${p.data.team} in ${p.data.dept}`;
+      const first = heads.get(low(unit));
+      if (first) { out.push({ row: p.row, status: "error", msg: `row ${first} is already the ${positionInfo(kind).label.toLowerCase()} for ${unit}` }); continue; }
+      heads.set(low(unit), p.row);
+    }
+    if (ex && position && kind) {
+      const cur = position(ex);
+      if (positionInfo(cur.kind).office) { out.push({ row: p.row, status: "error", msg: `${ex.name} has the ${positionInfo(cur.kind).label} role: change it on their page, not from a file` }); continue; }
+    }
     if (eid) eidOwner.set(eid, email);
     if (ex) {
       if (mode === "skip") out.push({ row: p.row, status: "skipped", msg: "email already exists" });
@@ -84,25 +149,30 @@ export const POST = handler(async (req: Request) => {
   const usedB = new Set(used.map((p) => String(p.data!.branch ?? "").toLowerCase())), usedD = new Set(used.map((p) => String(p.data!.dept ?? "").toLowerCase()));
   plan.newBranches = plan.newBranches.filter((n) => usedB.has(n.toLowerCase())); // only for rows that will be saved
   plan.newDepts = plan.newDepts.filter((n) => usedD.has(n.toLowerCase()));
-  const adds = [{ label: "branch", names: plan.newBranches }, { label: "department", names: plan.newDepts }].filter((a) => a.names.length);
+  if (!dryRun) await createUnits(u, plan);
+  const teams = await teamsFor(u, used.map((p) => p.data as Named), !dryRun);
+  const adds = [{ label: "branch", names: plan.newBranches }, { label: "department", names: plan.newDepts }, { label: "team", names: teams.added }].filter((a) => a.names.length);
 
   if (!dryRun) {
-    await createUnits(u, plan);
-    // link each person to their branch / department records (after the organisation migration; before it, names only)
+    // link each person to their branch / department / team records. Reports To and Role wait for the second pass.
     const ids = new Map<string, { branchId: unknown; deptId: unknown }>();
-    const link = async (data: Record<string, unknown>) => {
+    const place = async (data: Record<string, unknown>) => {
+      const t = teams.id(data as Named);
+      for (const x of ["team", "mgr", "posn"]) delete data[x];
       if (!data.branch && !data.dept) return;
+      if (t) data.teamId = t;
       const k = `${data.branch ?? ""}|${data.dept ?? ""}`;
       if (!ids.has(k)) ids.set(k, await resolveUnitIds(u.cid, data.branch as string | undefined, data.dept as string | undefined));
       const r = ids.get(k)!;
       if (data.branch && r.branchId) data.branchId = r.branchId;
       if (data.dept && r.deptId) data.deptId = r.deptId;
     };
-    for (const x of toUpdate) await link(x.data);
-    for (const x of toCreate) await link(x);
+    for (const x of toUpdate) await place(x.data);
+    for (const x of toCreate) await place(x);
     for (const { doc, data } of toUpdate) {
       const rest = { ...data };
       delete rest.email;
+      if (rest.deptId && doc.teamId && !rest.teamId && String(rest.deptId) !== String(doc.deptId)) doc.set("teamId", undefined); // moved department: the old team no longer fits
       Object.assign(doc, rest); // only provided fields: blanks never overwrite existing data
       await doc.save();
     }

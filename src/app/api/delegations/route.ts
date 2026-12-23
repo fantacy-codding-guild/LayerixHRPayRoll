@@ -19,7 +19,7 @@ export const GET = handler(async () => {
   const f: A = { cid: u.cid, toDate: { $gte: todayIST() } };
   if (!admin) f.$or = [{ fromUid: u._id }, { toUid: u._id }];
   const items = await Delegation.find(f).sort({ fromDate: 1 }).lean();
-  const people = await User.find({ cid: u.cid, active: true, exited: { $ne: true }, role: { $ne: "md" } }).select("name eid").sort({ name: 1 }).limit(5000).lean();
+  const people = await User.find({ cid: u.cid, active: true, exited: { $ne: true } }).select("name eid").sort({ name: 1 }).limit(5000).lean();
   const name = new Map(people.map((p: A) => [String(p._id), p.name]));
   return ok({
     admin, me: String(u._id),

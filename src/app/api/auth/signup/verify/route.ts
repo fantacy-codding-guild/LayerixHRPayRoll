@@ -34,7 +34,7 @@ export const POST = handler(async (req: Request) => {
   if (await User.exists({ email })) throw new HttpError(409, "This email already has an account. Sign in.");
   // single-company install: never a second company, even if two setups were started at once
   if (await Company.exists({})) throw new HttpError(409, "Layerix is already set up. Sign in.");
-  const c = await Company.create({ ...s.co, mail: { invite: true, published: true, approvals: true } });
+  const c = await Company.create({ ...s.co, orgV2: true, mail: { invite: true, published: true, approvals: true } });
   await ensureKey(c._id); // its own data key before anything encrypted is written
   const u = await User.create({ cid: c._id, email, role: "hr", name: s.hrName, active: true, pw: s.pw, tv: 0 });
   await audit({ _id: u._id, cid: c._id, name: s.hrName }, "signup", "company", c._id, `Company created by ${s.hrName} (${email}), email verified`);

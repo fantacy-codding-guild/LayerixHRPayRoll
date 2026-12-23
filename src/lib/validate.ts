@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { POSITION_KINDS } from "./positionkinds.ts";
 import { isDate } from "./dates.ts";
 
 // a real calendar day (February has 28 days, 29 in a leap year)
@@ -94,9 +95,8 @@ export const empZ = z.object({
   exited: z.boolean().optional(),
   branch: txt(60),
   mgr: z.string().regex(/^([0-9a-f]{24})?$/, "Invalid manager").default(""),
-  mscope: z.enum(["", "dept", "branch"]).default(""),
-  fin: z.boolean().default(false),
-  seeSal: z.boolean().default(false),
+  teamId: z.string().regex(/^([0-9a-f]{24})?$/, "Invalid team").optional(), // left out = unchanged
+  seeSal: z.boolean().optional(),                                             // left out = unchanged
   extras: z.array(z.object({ k: z.string().max(40), a: z.coerce.number().min(0).max(100000000) })).max(20).default([]),
 });
 
@@ -123,11 +123,11 @@ export const bulkZ = z.object({
 export const staffZ = z.object({
   name: z.string().trim().min(2, "Name is required").max(80),
   email: emailZ,
-  role: z.enum(["hr", "md"]),
+  role: z.enum(["hr", "md", "fin"]),
 });
 export const staffPatchZ = z.object({
   name: z.string().trim().min(2).max(80).optional(),
-  role: z.enum(["hr", "md"]).optional(),
+  role: z.enum(["hr", "md", "fin"]).optional(),
 });
 export const statusZ = z.object({
   action: z.enum(["left", "rejoin"]),
@@ -166,6 +166,12 @@ export const roleZ = z.object({
   defaultScope: z.enum(["self", "team", "dept", "branch", "company"]),
 });
 export const assignZ = z.object({ uid: oidZ, roleId: oidZ, scope: z.enum(["self", "team", "dept", "branch", "company"]), scopeId: optOid });
+
+// "Who is this person?" (lib/positionkinds.ts)
+export const positionZ = z.object({ kind: z.enum(POSITION_KINDS), branchIds: z.array(oidZ).max(60).default([]), deptId: optOid, teamId: optOid });
+/** Adding someone: their position, and `from` when a login-only HR / Finance / owner account becomes an employee. */
+export const empNewZ = empZ.extend({ position: positionZ.optional(), from: oidZ.optional() });
+export const empEditZ = empZ.extend({ position: positionZ.optional() });
 
 // ---------------- approvals (Phase 2) ----------------
 const ymd = realDayZ();

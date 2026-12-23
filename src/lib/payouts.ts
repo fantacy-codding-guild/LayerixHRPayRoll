@@ -6,7 +6,7 @@ import type { SessionUser } from "./auth";
 import { PAYABLE_TYPES, payAmount } from "./consts";
 import { addDays, nowTimeIST, todayIST } from "./dates";
 import { layout, sendMail } from "./mail";
-import { loadActor, reachFilter } from "./org";
+import { loadActor, reachFilter, roleHolders } from "./org";
 import { hasCompanyWide } from "./permissions";
 import { CLAIM_SOURCES, describe, dueFor, nextPayout, payoutDates, pickSchedule, reminderFor, type Sched } from "./schedule";
 
@@ -184,7 +184,7 @@ export async function runReminders() {
     const rows: A[] = await Payable.find({ cid: s.cid, payGroupId: s._id, status: { $in: OPEN }, dueDate: { $lte: date } }).select("amount status").lean();
     const total = rows.reduce((a, r) => a + r.amount, 0), waiting = rows.filter((r) => r.status === "approved" || r.status === "held").length;
     const co: A = await Company.findById(s.cid).select("mail name").lean();
-    const staff = (await User.find({ cid: s.cid, active: true, exited: { $ne: true }, deletedAt: null, $or: [{ role: { $in: ["hr", "fin"] } }, { fin: true }] }).select("email").lean()).map((x: A) => x.email);
+    const staff = [...(await roleHolders(s.cid, "hr_admin")), ...(await roleHolders(s.cid, "finance"))].map((h) => h.email);
     const to = [...new Set([...(co?.mail?.financeEmail || "").split(",").map((x: string) => x.trim()).filter(Boolean), ...staff])];
     if (to.length) {
       await sendMail(to, `Payout on ${date}: ${rows.length} payment(s), Rs ${total} (${s.name})`,

@@ -37,7 +37,7 @@ export default function Payroll() {
     try { const ok = await fn(); setMsg({ err: "", ok }); await load(); setTick((t) => t + 1); }
     catch (e) { setMsg({ err: (e as Error).message, ok: "" }); }
   }
-  const bulk = (b: object, done: string) => run(async () => { await api("/api/payroll/bulk", "POST", { m, ...b }); return done; });
+  const bulk = (b: object, done: string) => run(async () => { const r = await api<{ ownLeft?: boolean }>("/api/payroll/bulk", "POST", { m, ...b }); return r.ownLeft ? `${done}, except your own payslip: someone else must mark that one.` : done; });
   const missing = data.total - data.slips.length;
   const tot = useMemo(
     () => data.slips.reduce((a, s) => ({ gross: a.gross + (s.gross || 0), net: a.net + (s.net || 0), pub: a.pub + (s.pub ? 1 : 0) }), { gross: 0, net: 0, pub: 0 }),

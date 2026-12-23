@@ -1,37 +1,25 @@
 "use client";
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
 import { api } from "@/lib/client";
-import { Avatar, Badge, Btn, Card, Input, Msg, PageHeader, inputCls } from "@/components/ui";
+import { Avatar, Badge, Card, Empty, Msg, PageHeader, btnCls, inputCls } from "@/components/ui";
 import type { Any } from "@/lib/useMe";
 
-const roleLabel = { hr: "HR administrator", md: "Management (MD / Owner)" } as const;
+const roleLabel = { hr: "Company HR", fin: "Finance", md: "MD / Director" } as const;
 
 export default function Users() {
   const [users, setUsers] = useState<Any[]>([]);
   const [me, setMe] = useState("");
-  const [f, setF] = useState({ name: "", email: "", role: "hr" });
+  const [staff, setStaff] = useState<Any[]>([]);
   const [err, setErr] = useState("");
   const [ok, setOk] = useState("");
-  const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    try { const j = await api<{ users: Any[]; me: string }>("/api/users"); setUsers(j.users); setMe(j.me); }
+    try { const j = await api<{ users: Any[]; staff: Any[]; me: string }>("/api/users"); setUsers(j.users); setStaff(j.staff); setMe(j.me); }
     catch (e) { setErr((e as Error).message); }
   }, []);
   // eslint-disable-next-line react-hooks/set-state-in-effect -- loads data on mount; state is set after the request returns
   useEffect(() => { load(); }, [load]);
-
-  async function add(e: FormEvent) {
-    e.preventDefault();
-    setBusy(true); setErr(""); setOk("");
-    try {
-      await api("/api/users", "POST", f);
-      setOk(`${f.email} added. They activate the account from the sign-in page with "First time login".`);
-      setF({ name: "", email: "", role: "hr" });
-      await load();
-    } catch (x) { setErr((x as Error).message); }
-    setBusy(false);
-  }
 
   async function change(u: Any, role: string) {
     setErr(""); setOk("");
@@ -52,10 +40,11 @@ export default function Users() {
 
   return (
     <>
-      <PageHeader title="Admin accounts" subtitle="People who can sign in to manage payroll or view the management dashboard." />
+      <PageHeader title="Admin accounts" subtitle="Who can see salaries, run payroll or release payments."
+        actions={<Link href="/hr/employees/new" className={btnCls("pri")}>Add HR, Finance or MD</Link>} />
       <Msg err={err} ok={ok} />
-      <div className="grid gap-6 lg:grid-cols-3">
-        <Card className="lg:col-span-2" flush title={`Accounts (${users.length})`}>
+      <div className="space-y-6">
+        <Card flush title={`Login-only accounts (${users.length})`} subtitle="Not on the payroll: no payslips, leave or attendance. Choose Add employee details if they should have them.">
           <table className="w-full text-left text-sm">
             <thead className="bg-slate-50 text-xs uppercase tracking-wider text-slate-500">
               <tr><th className="px-5 py-3">Name</th><th>Access</th><th>Status</th><th /></tr>
@@ -69,11 +58,13 @@ export default function Users() {
                   <td>
                     <select value={u.role} disabled={u._id === me} onChange={(e) => change(u, e.target.value)} className={inputCls + " !w-52 !py-1.5"}>
                       <option value="hr">{roleLabel.hr}</option>
+                      <option value="fin">{roleLabel.fin}</option>
                       <option value="md">{roleLabel.md}</option>
                     </select>
                   </td>
                   <td><Badge tone={u.active ? "green" : "amber"}>{u.active ? "Active" : "Invited"}</Badge>{u.mfa?.on && <span className="ml-1"><Badge tone="sapphire">Two-step</Badge></span>}</td>
                   <td className="space-x-3 px-5 text-right">
+                    {u._id !== me && <Link href={`/hr/employees/new?account=${u._id}`} className="text-sm font-medium text-brand-700 hover:text-brand-800">Add employee details</Link>}
                     {u._id !== me && u.mfa?.on && <button onClick={() => resetMfa(u)} className="text-sm font-medium text-slate-600 hover:text-slate-800">Reset two-step</button>}
                     {u._id !== me && <button onClick={() => remove(u)} className="text-sm font-medium text-red-600 hover:text-red-700">Remove</button>}
                   </td>
@@ -82,19 +73,18 @@ export default function Users() {
             </tbody>
           </table>
         </Card>
-        <Card title="Add an account" subtitle="They set their own password by email code.">
-          <form onSubmit={add} className="space-y-4">
-            <Input label="Full name" required value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} />
-            <Input label="Email" type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} />
-            <label className="block">
-              <span className="mb-1.5 block text-xs font-medium text-slate-600">Access level</span>
-              <select value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })} className={inputCls}>
-                <option value="hr">{roleLabel.hr} - full access</option>
-                <option value="md">{roleLabel.md} - dashboard only</option>
-              </select>
-            </label>
-            <Btn disabled={busy} className="w-full">{busy ? "Adding..." : "Add account"}</Btn>
-          </form>
+        <Card flush title={`Employees with office access (${staff.length})`} subtitle="On the payroll, and also HR, Finance or MD. Change their role on their employee page.">
+          {staff.length ? (
+            <ul className="divide-y divide-slate-100">
+              {staff.map((x) => (
+                <li key={x.id} className="flex flex-wrap items-center justify-between gap-3 px-5 py-3">
+                  <div className="flex items-center gap-3"><Avatar name={x.name} /><div><p className="text-sm font-medium text-slate-900">{x.name}{x.id === me && <span className="ml-2 text-xs font-normal text-slate-400">(you)</span>}</p><p className="text-xs text-slate-500">{x.email}</p></div></div>
+                  <div className="flex flex-wrap items-center gap-3"><span className="text-sm text-slate-700">{x.roles.join("; ")}</span><Badge tone={x.active ? "green" : "amber"}>{x.active ? "Active" : "Invited"}</Badge>{x.mfa && <Badge tone="sapphire">Two-step</Badge>}
+                    <Link href={`/hr/employees/${x.id}`} className="text-sm font-medium text-brand-700 hover:text-brand-800">Open</Link></div>
+                </li>
+              ))}
+            </ul>
+          ) : <Empty title="None yet" text="Choose HR, Finance or MD on the Add employee page." />}
         </Card>
       </div>
     </>

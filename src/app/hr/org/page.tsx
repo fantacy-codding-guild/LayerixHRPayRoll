@@ -34,17 +34,12 @@ export default function OrgPage() {
 
   if (!o) return <Msg err={err} />;
   const name = (list: Any[], id?: string | null) => list.find((x) => x._id === id || x.id === id)?.name ?? "";
-  const ctx = { o, busy, send, name };
+  const ctx = { o, busy, send, name, reload };
   const visible = TABS.filter((t) => (t === "Roles" || t === "Role assignments" ? o.canRoles : o.canOrg));
 
   return (
     <>
-      <PageHeader title="Organisation" subtitle="Branches, departments, teams, who heads them, and what each role may do." />
-      {!o.orgV2 && (
-        <div className="mb-4 rounded-lg border border-gold-300 bg-gold-50 px-4 py-3 text-sm text-gold-700">
-          Your existing branch and department names have not been converted yet. Ask your administrator to run <code className="rounded bg-white/70 px-1">npm run migrate:org</code> (dry run first). You can still set up branches here; they link to employees by name.
-        </div>
-      )}
+      <PageHeader title="Organisation and roles" subtitle="The one list of branches, departments and teams, who heads them, and what each role may do." />
       <div className="mb-4 flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1">
         {visible.map((t) => <button key={t} onClick={() => { setTab(t); setMsg({ err: "", ok: "" }); }} className={`rounded-md px-3 py-1.5 text-sm font-medium ${tab === t ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>{t}</button>)}
       </div>
@@ -58,14 +53,43 @@ export default function OrgPage() {
   );
 }
 
-type Ctx = { o: Any; busy: boolean; send: (m: string, url: string, b: unknown, done: string, after?: () => void) => void; name: (l: Any[], id?: string | null) => string };
+type Ctx = { o: Any; reload: () => void; busy: boolean; send: (m: string, url: string, b: unknown, done: string, after?: () => void) => void; name: (l: Any[], id?: string | null) => string };
 
-function PersonSelect({ o, label, value, onChange, hint }: { o: Any; label: string; value: string; onChange: (v: string) => void; hint?: string }) {
+/** Pick the head of a unit. Someone who isn't in the list yet can be added here with the four details a login needs. */
+function PersonSelect({ o, label, value, onChange, hint, reload }: { o: Any; label: string; value: string; onChange: (v: string) => void; hint?: string; reload: () => void }) {
+  const [open, setOpen] = useState(false);
+  const [n, setN] = useState({ name: "", email: "", eid: "", doj: "" });
+  const [err, setErr] = useState("");
+  const { run, busy } = useSubmit();
+  const add = () => run(async () => {
+    setErr("");
+    try {
+      const j = await api<Any>("/api/employees", "POST", n);
+      reload(); onChange(j.id); setOpen(false); setN({ name: "", email: "", eid: "", doj: "" });
+    } catch (x) { setErr((x as Error).message); }
+  });
+  const ready = n.name.trim().length > 1 && n.email && n.eid && n.doj;
   return (
-    <Select label={label} value={value} onChange={onChange} hint={hint}>
-      <option value="">Not set</option>
-      {o.people.map((p: Any) => <option key={p.id} value={p.id}>{p.name}{p.eid ? ` (${p.eid})` : ""}</option>)}
-    </Select>
+    <div>
+      <Select label={label} value={open ? "+" : value} onChange={(v) => { if (v === "+") setOpen(true); else { setOpen(false); onChange(v); } }} hint={hint}>
+        <option value="">Not set</option>
+        <option value="+">+ Add a new person…</option>
+        {o.people.map((p: Any) => <option key={p.id} value={p.id}>{p.name}{p.eid ? ` (${p.eid})` : ""}</option>)}
+      </Select>
+      {open && (
+        <div className="mt-2 space-y-3 rounded-lg border border-brand-200 bg-brand-50/40 p-3">
+          <Input label="Full name" value={n.name} onChange={(e) => setN({ ...n, name: e.target.value })} />
+          <Input label="Email (their login)" type="email" value={n.email} onChange={(e) => setN({ ...n, email: e.target.value })} />
+          <div className="grid grid-cols-2 gap-3">
+            <Input label="Employee ID" value={n.eid} onChange={(e) => setN({ ...n, eid: e.target.value })} />
+            <Input label="Joined on" type="date" value={n.doj} onChange={(e) => setN({ ...n, doj: e.target.value })} />
+          </div>
+          {err && <p className="text-xs text-red-600">{err}</p>}
+          <div className="flex gap-2"><Btn type="button" disabled={busy || !ready} onClick={add}>{busy ? "Adding…" : "Add and select"}</Btn><Btn type="button" variant="ghost" onClick={() => setOpen(false)}>Cancel</Btn></div>
+          <p className="text-xs text-slate-500">Salary, bank and other details can be filled in later on their employee page.</p>
+        </div>
+      )}
+    </div>
   );
 }
 
@@ -73,7 +97,7 @@ function Active({ on }: { on: boolean }) { return <Badge tone={on ? "green" : "s
 
 // ---------------- branches ----------------
 const B0 = { name: "", code: "", state: "", address: "", pincode: "", isMain: false, head: "", active: true };
-function Branches({ o, busy, send, name }: Ctx) {
+function Branches({ o, busy, send, name, reload }: Ctx) {
   const [f, setF] = useState<Any>(B0);
   const [id, setId] = useState("");
   const reset = () => { setF(B0); setId(""); };
@@ -114,7 +138,7 @@ function Branches({ o, busy, send, name }: Ctx) {
           </div>
           <Input label="Address" value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} />
           <Input label="PIN code" value={f.pincode} onChange={(e) => setF({ ...f, pincode: e.target.value })} />
-          <PersonSelect o={o} label="Branch head (manager / TL)" value={f.head} onChange={(v) => setF({ ...f, head: v })} hint="Gets the Branch Manager role for this branch automatically." />
+          <PersonSelect o={o} reload={reload} label="Branch head (manager / TL)" value={f.head} onChange={(v) => setF({ ...f, head: v })} hint="Gets the Branch Manager role for this branch automatically." />
           <Check label="Main branch" checked={f.isMain} onChange={(e) => setF({ ...f, isMain: e.target.checked })} />
           {id && <Check label="Active" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} />}
           <div className="flex gap-2">
@@ -130,7 +154,7 @@ function Branches({ o, busy, send, name }: Ctx) {
 
 // ---------------- departments ----------------
 const D0 = { name: "", code: "", branchId: "", head: "", active: true };
-function Departments({ o, busy, send, name }: Ctx) {
+function Departments({ o, busy, send, name, reload }: Ctx) {
   const [f, setF] = useState<Any>(D0);
   const [id, setId] = useState("");
   const reset = () => { setF(D0); setId(""); };
@@ -164,7 +188,7 @@ function Departments({ o, busy, send, name }: Ctx) {
             <option value="">All branches</option>
             {o.branches.filter((b: Any) => b.active).map((b: Any) => <option key={b._id} value={b._id}>{b.name}</option>)}
           </Select>
-          <PersonSelect o={o} label="Department head (manager)" value={f.head} onChange={(v) => setF({ ...f, head: v })} hint="Gets the Department Manager role for this department." />
+          <PersonSelect o={o} reload={reload} label="Department head (manager)" value={f.head} onChange={(v) => setF({ ...f, head: v })} hint="Gets the Department Manager role for this department." />
           {id && <Check label="Active" checked={f.active} onChange={(e) => setF({ ...f, active: e.target.checked })} />}
           <div className="flex gap-2">
             <Btn disabled={busy} className="flex-1">{id ? "Save department" : "Add department"}</Btn>
@@ -179,7 +203,7 @@ function Departments({ o, busy, send, name }: Ctx) {
 
 // ---------------- teams ----------------
 const T0 = { name: "", deptId: "", lead: "", active: true, members: [] as string[] };
-function Teams({ o, busy, send, name }: Ctx) {
+function Teams({ o, busy, send, name, reload }: Ctx) {
   const [f, setF] = useState<Any>(T0);
   const [id, setId] = useState("");
   const [q, setQ] = useState("");
@@ -216,7 +240,7 @@ function Teams({ o, busy, send, name }: Ctx) {
             <option value="">Choose...</option>
             {depts.map((d: Any) => <option key={d._id} value={d._id}>{d.name}{d.branchId ? ` (${name(o.branches, d.branchId)})` : ""}</option>)}
           </Select>
-          <PersonSelect o={o} label="Team lead" value={f.lead} onChange={(v) => setF({ ...f, lead: v })} hint="Gets the Team Lead role for this team." />
+          <PersonSelect o={o} reload={reload} label="Team lead" value={f.lead} onChange={(v) => setF({ ...f, lead: v })} hint="Gets the Team Lead role for this team." />
           <div>
             <span className="mb-1.5 block text-xs font-medium text-slate-600">Members ({f.members.length})</span>
             <input placeholder="Search people" value={q} onChange={(e) => setQ(e.target.value)} className={inputCls} />
@@ -296,7 +320,7 @@ function Roles({ o, busy, send }: Ctx) {
 
 // ---------------- assignments ----------------
 const A0 = { uid: "", roleId: "", scope: "self", scopeId: "" };
-function Assignments({ o, busy, send, name }: Ctx) {
+function Assignments({ o, busy, send, name, reload }: Ctx) {
   const [f, setF] = useState<Any>(A0);
   const [q, setQ] = useState("");
   const units: Record<string, Any[]> = { branch: o.branches, dept: o.departments, team: o.teams };
@@ -332,7 +356,7 @@ function Assignments({ o, busy, send, name }: Ctx) {
       </Card>
       <Card title="Assign a role">
         <form onSubmit={submit} className="space-y-4">
-          <PersonSelect o={o} label="Person" value={f.uid} onChange={(v) => setF({ ...f, uid: v })} />
+          <PersonSelect o={o} reload={reload} label="Person" value={f.uid} onChange={(v) => setF({ ...f, uid: v })} />
           <Select label="Role" value={f.roleId} onChange={(v) => setF({ ...f, roleId: v, scope: roleOf(v)?.defaultScope ?? "self", scopeId: "" })}>
             <option value="">Choose...</option>
             {o.roles.map((r: Any) => <option key={r._id} value={r._id}>{r.name}</option>)}

@@ -24,7 +24,8 @@ export async function employeeTemplate(): Promise<Buffer> {
   how.columns = [{ header: "Column", width: 22 }, { header: "Required", width: 10 }, { header: "Example", width: 26 }, { header: "What to enter", width: 80 }];
   how.getRow(1).font = { bold: true };
   how.addRow(["", "", "", "One row per employee on the Employees sheet, starting on row 2. Keep the headings in row 1."]);
-  how.addRow(["", "", "", "Branches and departments that don't exist yet are created automatically during the import."]);
+  how.addRow(["", "", "", "Branches, departments and teams that don't exist yet are created automatically during the import."]);
+  how.addRow(["", "", "", "Role decides who looks after whom: a Branch manager heads the branch in their row, a Department manager their department, a Team lead their team."]);
   how.addRow(["", "", "", "Importing the same file again updates people by email: nothing is duplicated, and empty cells never erase data."]);
   how.addRow([]);
   for (const f of EMP_FIELDS) how.addRow([f.label, f.required ? "Yes" : "", EMP_SAMPLE[f.key] ?? "", f.hint ?? ""]);

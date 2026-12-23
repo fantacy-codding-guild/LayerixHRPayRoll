@@ -17,7 +17,8 @@ function BrandMark({ brand, className }: { brand?: Brand; className: string }) {
   return <Logo className={className} />;
 }
 
-export default function Shell({ name, roleLabel, nav, securityHref, brand, children }: { name: string; roleLabel: string; nav: NavEntry[]; securityHref: string; brand?: Brand; children: ReactNode }) {
+/** `other`: the person's second workspace (HR people who are also employees have two). */
+export default function Shell({ name, roleLabel, nav, securityHref, brand, other, children }: { name: string; roleLabel: string; nav: NavEntry[]; securityHref: string; brand?: Brand; other?: { href: string; label: string }; children: ReactNode }) {
   const path = usePathname();
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -39,6 +40,11 @@ export default function Shell({ name, roleLabel, nav, securityHref, brand, child
   const sidebar = (
     <div className="flex h-full flex-col bg-white">
       <div className="border-b border-slate-100 px-5 py-5"><BrandMark brand={brand} className="h-11" /></div>
+      {other && (
+        <Link href={other.href} onClick={() => setOpen(false)} className="mx-3 mt-3 flex items-center gap-2 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm font-medium text-brand-800 hover:bg-brand-100">
+          <Icon name={other.href === "/me" ? "user" : "shield"} className="h-4 w-4" /> {other.label}
+        </Link>
+      )}
       <nav className="flex-1 overflow-y-auto px-3 py-3">
         {nav.map((n, i) =>
           "section" in n ? (

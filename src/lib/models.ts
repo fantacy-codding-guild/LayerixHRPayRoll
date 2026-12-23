@@ -73,7 +73,7 @@ const companySchema = new Schema(
     lastBackup: Date,
     autoSync: { type: Boolean, default: true },  // fill LOP / leave from attendance when generating payslips
     tdsAuto: { type: Boolean, default: false },  // suggest TDS automatically (verify with your CA first)
-    orgV2: { type: Boolean, default: false },    // true once scripts/migrate-org.mjs has moved this company to Branch/Department/Role records
+    orgV2: { type: Boolean, default: false },    // true once branch / department names are Branch / Department / Role records (lib/orgauto.ts)
   },
   opts
 );
@@ -312,7 +312,7 @@ const userRoleSchema = new Schema(
     roleId: { type: Schema.Types.ObjectId, required: true, index: true },
     scope: { type: String, required: true }, // self | team | dept | branch | company
     scopeId: Schema.Types.ObjectId,          // the team / dept / branch; empty = the holder's own unit
-    src: { type: String, default: "manual" }, // manual | head | migration
+    src: { type: String, default: "manual" }, // manual | head | migration | position (chosen on the employee form)
     by: Schema.Types.ObjectId,
   },
   { timestamps: true }

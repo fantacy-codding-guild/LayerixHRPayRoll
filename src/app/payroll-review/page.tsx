@@ -6,5 +6,5 @@ export default async function Page({ searchParams }: { searchParams: Promise<{ i
   const u = await getUser();
   const { id } = await searchParams;
   const q = id && /^[0-9a-f]{24}$/.test(id) ? `?id=${id}` : "";
-  redirect(!u ? "/login" : u.role === "emp" ? `/me/payroll-review${q}` : `/hr/payroll-review${q}`);
+  redirect(!u ? "/login" : u.acc.staff ? `/hr/payroll-review${q}` : `/me/payroll-review${q}`);
 }

@@ -78,7 +78,8 @@ Everything is in `docs/runbooks.md`:
 3. **Company details** (*HR → Company details*): legal name, address, PF / ESIC / PT numbers. Upload your logo and
    pick your colour. They appear on payslips and emails.
 4. **Organisation** (*HR → Organisation and roles*): add branches (each with its **state**; professional tax follows
-   the branch's state), departments and teams. A small company can skip this and keep one main office.
+   the branch's state), departments and teams. This is the only list of them. Heads can wait: choose them here later, or
+   say so when you add the person.
 5. **Settings** (*HR → Settings*):
    - weekly off and holidays;
    - leave types;
@@ -86,14 +87,36 @@ Everything is in `docs/runbooks.md`:
    - automatic PT, TDS and LWF;
    - minimum wage;
    - whether Finance must confirm payroll.
-6. **Add employees** (*HR → Employees*): one by one, or import from Excel. Each employee gets an email to set their
-   password.
-7. **Admin accounts** (*HR → Admin accounts*): invite Finance staff and branch HR. Give each the narrowest access
-   they need (one branch only, for example).
+6. **Add people** (*HR → Employees → Add employee*). Start with **Who is this person?**; the table below shows what
+   each choice gives them. Only the name, email, employee ID and joining date are needed at first. PAN and bank account
+   can wait until before their first salary. Each person gets an email to set their password.
+7. **Many people at once:** import from Excel (*Employees → Import*). The *Role* column makes someone a team lead,
+   department manager or branch manager, and *Reports To* takes their manager's email or employee ID. HR, Finance and
+   MD / Director can't come from a file, because they reach salaries or payments: add those one at a time.
 8. **Optional:**
    - *Document storage*: keep employee files in your own SharePoint, NAS or S3 bucket instead of Layerix storage.
    - *Check-in locations and devices*: GPS check-in sites and biometric machines.
    - *Approval rules*: who approves leave and claims, and above which amount.
+
+### Who is this person?
+
+| Choice | Looks after | Sees salaries | Works from |
+|---|---|---|---|
+| Employee | Themselves | Their own | Own pages |
+| Team lead | One team | No | Own pages + *My team* |
+| Department manager | One department | No | Own pages + *My team* |
+| Branch manager | One or more branches (the main branch's head: all) | No | Own pages + *My team* |
+| Branch HR | HR and payroll for the chosen branches | In those branches | HR pages, those branches only |
+| Company HR | Everything | Yes | HR pages |
+| Finance | Payments, payout calendar, statutory reports | Totals only | Payments and reports |
+| MD / Director | Sees everything, changes nothing | Yes | Dashboard by branch |
+
+- For a team lead or a manager you can tick *May also see their people's gross salary*.
+- Company HR, Finance and MD / Director can be a **login only** (not on the payroll), or an employee with their own
+  payslips and leave. To change a login into an employee: *Admin accounts → Add employee details*.
+- To change someone later, open them under *Employees* and choose again. Nobody can change their own role, salary or
+  status, and the company always keeps at least one company HR.
+- **Adding a manager from the Organisation page:** in any *head* or *lead* list choose **+ Add a new person**.
 
 ## B2. Every month: payroll
 
@@ -115,6 +138,8 @@ is pending and what is already paid, so nothing is paid twice.
 
 ## B3. Managers and team leaders
 
+- **Team overview:** who is in today, who hasn't marked attendance, who is on leave and what waits for you.
+- **People:** everyone in your team, department or branch, without salaries.
 - **Approvals:** leave, expense claims and help-desk requests from your team arrive under *Approvals*. You can
   approve part of a claim line (₹800 of ₹1,000, for example).
 - **Away?** Under *Away? Hand off approvals* you can name someone to approve for you while you're out.
@@ -137,10 +162,9 @@ is pending and what is already paid, so nothing is paid twice.
 - Each company's PAN and bank numbers are encrypted with that company's own key.
 - Every change a person makes is written to the *Audit log*, which is never deleted.
 - Payments need two different people and a two-step login code.
-- The company administrator can make two-step login required for all HR, Finance and owner accounts
+- The company administrator can make two-step login required for everyone who can reach salaries or payments
   (*HR → Company details*).
-- **Leaving:** the administrator can download all the company's data in one file at any time, and can ask for the
-  company to be deleted. There is a 30-day wait, and it can be cancelled until then.
+- The administrator can download all the company's data in one file at any time.
 
 ## B6. Getting help
 

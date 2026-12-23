@@ -12,7 +12,7 @@ import { HttpError } from "./api";
 import { audit } from "./audit";
 import type { SessionUser } from "./auth";
 import { assertCan, loadActor, targetOf } from "./org";
-import { can, hasCompanyWide } from "./permissions";
+import { can } from "./permissions";
 import { isLocked } from "./workflow";
 import { loadCtx, recalcSlip } from "./payservice";
 import { assertNotWithFinance } from "./finflow";
@@ -45,8 +45,8 @@ export async function listRevisions(u: SessionUser, uid: string) {
 
 /** Record a revision. `history` = a plain edit on the employee page (no arrears, effective this month). */
 export async function reviseSalary(u: SessionUser, uid: string, d: Struct4 & { eff: string; why?: string }, history = false) {
-  const { e, actor } = await target(u, uid);
-  if (String(e._id) === String(u._id) && !hasCompanyWide(actor, "employee.edit")) throw new HttpError(403, "Someone else must change your own salary");
+  const { e } = await target(u, uid);
+  if (String(e._id) === String(u._id)) throw new HttpError(403, "Someone else must change your own salary");
   const cur = thisMonth();
   if (d.eff > addMonths(cur, 3)) throw new HttpError(400, "A revision can start at most 3 months ahead");
   if (d.eff < addMonths(cur, -12)) throw new HttpError(400, "A revision can go back at most 12 months");

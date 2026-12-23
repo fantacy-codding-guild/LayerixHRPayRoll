@@ -2,6 +2,8 @@ import { db } from "@/lib/db";
 import { Company, Payslip, User } from "@/lib/models";
 import { handler, HttpError } from "@/lib/api";
 import { requireUser } from "@/lib/auth";
+import { loadActor, targetOf } from "@/lib/org";
+import { can } from "@/lib/permissions";
 import { slipPdf } from "@/lib/pdf";
 import { logoBytes } from "@/lib/brand";
 
@@ -19,8 +21,13 @@ export const GET = handler(async (_: Request, { params }: { params: Promise<{ id
   await db();
   const s = await Payslip.findById(id).lean();
   if (!s || String(s.cid) !== String(u.cid)) throw new HttpError(404, "Not found");
-  if (u.role === "emp" && (String(s.uid) !== String(u._id) || !s.pub)) throw new HttpError(404, "Not found");
   const e = await User.findById(s.uid);
+  if (String(s.uid) === String(u._id)) { if (!s.pub) throw new HttpError(404, "Not found"); } // your own: once it is published
+  else {
+    // someone else's: whoever may see their salary, or pays it
+    const actor = await loadActor(u);
+    if (!e || !(can(actor, "salary.view", targetOf(e)) || can(actor, "payment.prepare", targetOf(e)))) throw new HttpError(404, "Not found");
+  }
   const c = await Company.findById(s.cid);
   if (!e || !c) throw new HttpError(404, "Not found");
   const fy = await Payslip.find({ uid: s.uid, m: { $gte: fyStart(s.m), $lte: s.m } }).lean();

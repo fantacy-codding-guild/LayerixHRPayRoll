@@ -3,7 +3,8 @@ import { db } from "@/lib/db";
 import { Att, Company, Req, User } from "@/lib/models";
 import { handler, body, ok, HttpError } from "@/lib/api";
 import { requireUser } from "@/lib/auth";
-import { isManagerOf } from "@/lib/scope";
+import { loadActor, targetOf } from "@/lib/org";
+import { can, holdsRole, manages } from "@/lib/permissions";
 import { ATT_STATUS, attendanceWindowOk, holidayDates, validTime, weeklyOffOf, isLocked } from "@/lib/workflow";
 import { isDate, nowTimeIST, todayIST } from "@/lib/dates";
 import { monthZ } from "@/lib/validate";
@@ -25,8 +26,7 @@ export const GET = handler(async (req: Request) => {
   const m = monthZ.parse(p.get("m") || todayIST().slice(0, 7));
   await db();
   const { t, self } = await targetFor(u, p.get("uid"));
-  if (!self && u.role !== "hr" && !isManagerOf(u, t)) throw new HttpError(403, "Not allowed");
-  if (self && u.role !== "emp") throw new HttpError(403, "Not allowed");
+  if (!self && !can(await loadActor(u), "attendance.view", targetOf(t))) throw new HttpError(403, "Not allowed");
   const co = await Company.findById(u.cid);
   const [att, leaves] = await Promise.all([
     Att.find({ uid: t._id, d: { $gte: `${m}-01`, $lte: `${m}-31` } }).select(NO_COORDS).sort({ d: 1 }).lean(), // office + distance only
@@ -69,7 +69,6 @@ export const POST = handler(async (req: Request) => {
   const existing = await Att.findOne({ uid: t._id, d: b.d });
 
   if (self) {
-    if (u.role !== "emp") throw new HttpError(403, "Not allowed");
     await attendanceWindowOk(co, b.d, "self");
     if (existing?.by) throw new HttpError(403, "This day was filled by your manager and can't be changed");
     if (b.s && (!ATT_STATUS.includes(b.s) || b.s === "A")) throw new HttpError(400, "Invalid status");
@@ -82,14 +81,15 @@ export const POST = handler(async (req: Request) => {
   const why = (b.why || "").trim();
   if (why.length < 3) throw new HttpError(400, "A reason is required when you mark attendance for someone else");
   if (!b.s || !ATT_STATUS.includes(b.s)) throw new HttpError(400, "Choose a status");
-  if (u.role === "hr") {
+  const actor = await loadActor(u);
+  if (holdsRole(actor, "hr_admin", targetOf(t))) { // HR for this person's branch or the whole company
     await attendanceWindowOk(co, b.d, "hr");
     if (existing) { existing.s = b.s; existing.tin = tin; existing.tout = tout; existing.by = u._id; existing.bn = u.name; existing.why = why; await existing.save(); }
     else await Att.create({ cid: u.cid, uid: t._id, d: b.d, s: b.s, tin, tout, by: u._id, bn: u.name, why });
     await audit(u, "attendance", "attendance", t._id, `HR set ${t.name} ${b.d} = ${b.s} (${why})`);
     return ok();
   }
-  if (!isManagerOf(u, t)) throw new HttpError(403, "Not allowed");
+  if (!manages(actor, "attendance.fill", targetOf(t))) throw new HttpError(403, "Not allowed");
   await attendanceWindowOk(co, b.d, "mgr");
   if (existing) throw new HttpError(403, "The employee already submitted this day, so it is complete and can't be changed");
   await Att.create({ cid: u.cid, uid: t._id, d: b.d, s: b.s, tin, tout, by: u._id, bn: u.name, why });

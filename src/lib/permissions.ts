@@ -94,6 +94,33 @@ export function holdsRole(actor: Actor, role: string, target: Target): boolean {
   return actor.grants.some((g) => g.role === role && covers(actor, g, target));
 }
 
+/** Roles that act from the office (HR, owner, Finance), as opposed to managing people directly. */
+const OFFICE = ["hr_admin", "md", "finance"];
+/**
+ * Does `actor` manage this person: named as their manager, or holding a managing role (head of their team, department or
+ * branch, or a custom role) with `perm` that covers them? HR, the owner and Finance don't count here: they act as HR, not
+ * as the manager. Never true for yourself.
+ */
+export function manages(actor: Actor, perm: Perm, t: Target): boolean {
+  if (!t.id || eq(t.id, actor.id)) return false;
+  return actor.grants.some((g) => g.scope !== "self" && g.perms.includes(perm) && !OFFICE.includes(g.role) && covers(actor, g, t));
+}
+
+/** Which parts of the site a person uses. Decided by the roles they hold, never by the account type alone. */
+export type Access = {
+  emp: boolean;   // has an employee record: own payslips, leave, attendance (/me)
+  hr: boolean;    // HR for the whole company or for some branches
+  hrAll: boolean; // HR for the whole company
+  md: boolean;
+  fin: boolean;
+  staff: boolean; // HR, owner or Finance: the /hr pages
+};
+export function accessOf(role: string | undefined, actor: Actor): Access {
+  const at = (key: string, ...scopes: Scope[]) => actor.grants.some((g) => g.role === key && scopes.includes(g.scope));
+  const hrAll = at("hr_admin", "company"), hr = hrAll || at("hr_admin", "branch"), md = at("md", "company"), fin = at("finance", "company", "branch");
+  return { emp: role === "emp", hr, hrAll, md, fin, staff: hr || md || fin };
+}
+
 /**
  * Permissions that reach salaries, money, payroll, secrets or company-wide control. Whoever holds one for anyone
  * beyond their own records counts as staff for required two-step login, and uses the website, not the phone app,

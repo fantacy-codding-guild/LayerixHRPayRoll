@@ -1,9 +1,9 @@
-import { ApprovalPolicy, Att, Company, Delegation, Req, Role, User, UserRole } from "./models";
+import { ApprovalPolicy, Att, Company, Delegation, Req, User } from "./models";
 import { pushTo } from "./push";
 import { amountOf, DEFAULT_STEPS, matchPolicy, personStepActor, resolveSteps, type Delegation as Deleg, type Policy, type ReqType, type Snap } from "./approvals";
 import { holdsRole, type Actor } from "./permissions";
 import { applyReview, approvedTotal, type Line, type LineDecision } from "./expenses";
-import { loadActor, loadUnits, targetOf } from "./org";
+import { loadActor, loadUnits, roleHolders, targetOf } from "./org";
 import { HttpError } from "./api";
 import { isManagerOf } from "./scope";
 import { fyOf, isDate, monthOf, todayIST } from "./dates";
@@ -149,7 +149,7 @@ export function canActOn(u: A, r: A, emp: A, ctx: ActCtx, escalateDays = 3): { o
   if (String(u._id) === String(r.uid)) return { ok: false }; // maker is never the checker
   const target = targetOf(emp);
   const isHr = holdsRole(ctx.actor, "hr_admin", target);
-  if (r.ty === "help") return { ok: u.role === "hr" || isHr };
+  if (r.ty === "help") return { ok: isHr };
   if (r.st !== "pending") return { ok: false };
   const step = r.steps.find((s: A) => s.st === "pending");
   if (!step) return { ok: false };
@@ -160,7 +160,7 @@ export function canActOn(u: A, r: A, emp: A, ctx: ActCtx, escalateDays = 3): { o
   }
   if (step.role) return { ok: holdsRole(ctx.actor, step.role, target) };
   if (step.r === "hr") return { ok: isHr };                 // requests raised before Phase 2
-  if (isManagerOf(u, emp)) return { ok: true };             // legacy "mgr" step
+  if (isManagerOf(ctx.actor, emp, r.ty === "leave" ? "leave.approve" : "expense.approve")) return { ok: true };             // legacy "mgr" step
   return { ok: isHr && overdue(r, step, escalateDays) };
 }
 export const canAct = (u: A, r: A, emp: A, ctx: ActCtx, escalateDays = 3) => canActOn(u, r, emp, ctx, escalateDays).ok;
@@ -222,8 +222,8 @@ export async function notifyNext(r: A, emp: A) {
       const dg = await Delegation.find({ cid: emp.cid, fromUid: step.uid, fromDate: { $lte: today }, toDate: { $gte: today } }).select("toUid types").lean();
       const ids = [step.uid, ...dg.filter((x: A) => !x.types?.length || x.types.includes(r.ty)).map((x: A) => x.toUid)];
       to = (await User.find({ _id: { $in: ids }, active: true, exited: { $ne: true } }).select("email").lean()).map((u: A) => u.email);
-    } else if (step.role && step.role !== "hr_admin") to = await roleHolderEmails(emp.cid, step.role);
-    else if (step.r === "hr" || step.role === "hr_admin") to = (await User.find({ cid: emp.cid, role: "hr", active: true }).select("email").lean()).map((u: A) => u.email);
+    } else if (step.role && step.role !== "hr_admin") to = (await roleHolders(emp.cid, step.role, emp)).map((h) => h.email);
+    else if (step.r === "hr" || step.role === "hr_admin") to = (await roleHolders(emp.cid, "hr_admin", emp)).map((h) => h.email);
     else {
       const ors: A[] = [];
       if (emp.mgr) ors.push({ _id: emp.mgr });
@@ -234,15 +234,6 @@ export async function notifyNext(r: A, emp: A) {
     await sendMail(to, `${TYPE_LABEL[r.ty]} request from ${emp.name}`,
       layout("Approval needed", `${emp.name} submitted a ${TYPE_LABEL[r.ty].toLowerCase()} request.`, summary(r), { label: "Review request", path: "/approvals" }), { cid: emp.cid });
   } catch (e) { console.error("notifyNext", e); }
-}
-
-/** Emails of people holding a role through an assignment (plus legacy finance users for the finance role). */
-async function roleHolderEmails(cid: unknown, role: string) {
-  const r: A = await Role.findOne({ cid, ...(/^[0-9a-f]{24}$/.test(role) ? { _id: role } : { key: role }) }).select("_id").lean();
-  const uids = r ? (await UserRole.find({ cid, roleId: r._id }).select("uid").lean()).map((x: A) => x.uid) : [];
-  const or: A[] = [{ _id: { $in: uids } }];
-  if (role === "finance") or.push({ role: "fin" }, { fin: true });
-  return (await User.find({ cid, active: true, exited: { $ne: true }, $or: or }).select("email").lean()).map((u: A) => u.email);
 }
 
 export async function notifyDecision(r: A, emp: A) {

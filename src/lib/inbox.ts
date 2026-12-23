@@ -1,5 +1,6 @@
 import { Company, Req, User } from "./models";
 import { isManagerOf, teamFilter } from "./scope";
+import type { SessionUser } from "./auth";
 import { holdsRole } from "./permissions";
 import { targetOf } from "./org";
 import { actCtx, canActOn } from "./workflow";
@@ -8,14 +9,14 @@ import { actCtx, canActOn } from "./workflow";
 type A = any;
 
 /** Requests a person can see in their inbox. canAct tells whether the decision buttons apply. */
-export async function inboxFor(u: A, ty?: string) {
-  if (u.role === "md") return [];
+export async function inboxFor(u: SessionUser, ty?: string) {
   const co = await Company.findById(u.cid).select("mail");
   const esc: number = co?.mail?.escalateDays ?? 3;
   const ctx = await actCtx(u);
   let reqs: A[] = [];
   const typeF = ty && ty !== "help" ? ty : { $ne: "help" };
-  if (u.role === "hr") {
+  const hr = u.acc.hr; // branch HR too: the filter at the end keeps only the people their role covers
+  if (hr) {
     const f: A = { cid: u.cid, $or: [{ st: "pending" }, { ty: "help", st: { $in: ["open", "answered"] } }] };
     if (ty) f.ty = ty;
     reqs = await Req.find(f).sort({ createdAt: 1 }).limit(500);
@@ -24,7 +25,7 @@ export async function inboxFor(u: A, ty?: string) {
     // a group step names a role I hold, or (old-style) the requester is in my team
     const me = [u._id, ...[...new Set(ctx.delegations.map((d) => d.fromUid))]];
     const roles = [...new Set(ctx.actor.grants.map((g) => g.role))];
-    const team = u.role === "emp" ? (await User.find(teamFilter(u)).select("_id").lean()).map((x: A) => x._id) : [];
+    const team = (await User.find({ $or: [teamFilter(u.cid, ctx.actor, "leave.approve"), teamFilter(u.cid, ctx.actor, "expense.approve")] }).select("_id").lean()).map((x: A) => x._id);
     reqs = await Req.find({
       cid: u.cid, st: "pending", ty: typeF,
       $or: [
@@ -41,12 +42,12 @@ export async function inboxFor(u: A, ty?: string) {
     const c = e ? canActOn(u, r, e, ctx, esc) : { ok: false };
     return { r, e, act: c.ok, onBehalfOf: c.onBehalfOf };
   }).filter(({ r, e, act }) => {
-    // HR's query is already company-wide by design; others only see requests they are entitled to
-    if (u.role === "hr" || act) return true;
-    if (!e) return false;
+    if (act) return true;
+    if (!e) return hr && u.acc.hrAll;
+    if (hr && holdsRole(ctx.actor, "hr_admin", targetOf(e))) return true; // HR for this person
     const pending = r.steps.filter((s: A) => s.st === "pending");
     if (pending.some((s: A) => s.uid && mine.has(String(s.uid)))) return true;           // named approver of a later step
     if (pending.some((s: A) => s.role && holdsRole(ctx.actor, s.role, targetOf(e)))) return true; // role held at a scope covering the requester
-    return isManagerOf(u, e);                                                          // old-style manager
+    return isManagerOf(ctx.actor, e, r.ty === "leave" ? "leave.approve" : "expense.approve"); // their manager or unit head
   });
 }

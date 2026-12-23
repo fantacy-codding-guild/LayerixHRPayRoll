@@ -23,6 +23,9 @@
  *   - approvals that decide where money or files go (bank file layouts, storage settings) are not taken from the file:
  *     an existing record keeps its current approval only if nothing that matters changed, otherwise it waits for a
  *     new approval;
+ *   - payments in flight can't skip a second person: a payment or batch from the file that isn't exactly as it is here
+ *     now is put on hold (payments) or cancelled (open batches), so it is checked, batched and released again. Paid
+ *     and cancelled history is restored as it was;
  *   - this company's data key is never replaced.
  */
 import mongoose from "mongoose";
@@ -131,6 +134,12 @@ function checkDoc(M: mongoose.Model<A>, col: string, d: A) {
   }
 }
 
+// payments: what must match the current record for its in-flight state to stand
+const PAY_KEYS = ["uid", "source", "sourceId", "amount", "status", "batchId", "releasedBy", "mode", "lineRef", "payGroupId"];
+const BATCH_KEYS = ["no", "items", "total", "st", "ledger", "mode", "by", "rby", "pby"];
+const PAY_OPEN = ["approved", "batched", "released"], BATCH_OPEN = ["sent", "prepared", "released"];
+const RESTORED = "Restored from a backup: check it before paying";
+
 const same = (a: A, b: A, keys: string[]) => keys.every((k) => JSON.stringify(a?.[k] ?? null) === JSON.stringify(b?.[k] ?? null));
 
 export async function finishRestore(u: SessionUser, rid: string) {
@@ -183,6 +192,20 @@ export async function finishRestore(u: SessionUser, rid: string) {
             if (was && same(was, d, APPROVED[col])) { for (const k of APPROVAL) if (was[k] !== undefined) d[k] = was[k]; }
             else d.ok = false; // waits for a new approval (bank layout) or a new check (storage)
             if (col === "storageconfigs" && was?.secret !== undefined) d.secret = was.secret;
+          }
+        }
+        if ((col === "payables" || col === "batches") && docs.length) {
+          const cur = new Map((await c.find({ cid }, { session }).toArray()).map((x: A) => [String(x._id), x]));
+          for (const d of docs) {
+            const was = cur.get(String(d._id));
+            if (col === "payables" && PAY_OPEN.includes(d.status) && !(was && same(was, d, PAY_KEYS))) {
+              for (const k of ["batchId", "lineRef", "mode", "releasedBy"]) delete d[k];
+              d.status = "held"; d.holdReason = RESTORED;
+              d.hist = [...(Array.isArray(d.hist) ? d.hist : []), { st: "held", by: new ObjectId(String(u._id)), bn: u.name, at: new Date(), note: RESTORED }];
+            }
+            if (col === "batches" && BATCH_OPEN.includes(d.st) && !(was && same(was, d, BATCH_KEYS))) {
+              d.st = "cancelled"; d.why = "Restored from a backup: prepare the payments again";
+            }
           }
         }
         if (col === "users") {

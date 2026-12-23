@@ -44,7 +44,7 @@ export default function OtpFlow({ mode }: { mode: "activate" | "reset" }) {
       setErr("");
       try {
         const j = await api<{ role: string; signIn?: boolean }>("/api/auth/reset", "POST", { email, otp, password: pw });
-        r.replace(j.signIn ? "/login?reset=1" : j.role === "emp" ? "/me" : "/hr"); // two-step accounts sign in with their app code
+        r.replace(j.signIn ? "/login?reset=1" : "/"); // "/" sends each person to their own home; two-step accounts sign in with their app code
         r.refresh();
         await new Promise((res) => setTimeout(res, 1500));
       } catch (x) { setErr((x as Error).message); }

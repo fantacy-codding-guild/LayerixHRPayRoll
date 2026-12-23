@@ -12,10 +12,11 @@ type Add = { label: string; names: string[] }; // e.g. branches / departments th
 const norm = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
 
 export default function ImportWizard({
-  fields, endpoint, extra = {}, sample = {}, templateKeys, templateName, templateHref, needOne, showMode,
+  fields, endpoint, extra = {}, sample = {}, templateKeys, templateName, templateHref, needOne, showMode, linkKeys,
 }: {
   fields: Field[]; endpoint: string; extra?: object; sample?: Record<string, string>; templateKeys?: string[]; templateName: string;
   templateHref?: string; needOne?: string[]; showMode?: boolean;
+  linkKeys?: string[]; // columns that point at other rows (Reports To, Role): sent again once everyone has been saved
 }) {
   const [file, setFile] = useState<Parsed | null>(null);
   const [map, setMap] = useState<Record<string, string>>({});
@@ -90,12 +91,21 @@ export default function ImportWizard({
           return any ? o : null;
         })
         .filter(Boolean);
+      // every email and ID in the file, so a row may name a manager who comes later in it
+      const people = linkKeys ? payload.flatMap((r) => [r!.email, r!.eid]).map((x) => String(x ?? "").trim()).filter(Boolean) : [];
       const all: Res[] = [];
       const made = new Map<string, Map<string, string>>(); // label -> lower-case name -> name (chunks may repeat a name)
       for (let i = 0; i < payload.length; i += 200) {
-        const j = await api<{ results: Res[]; adds?: Add[] }>(endpoint, "POST", { ...extra, dryRun, mode, rows: payload.slice(i, i + 200) });
+        const j = await api<{ results: Res[]; adds?: Add[] }>(endpoint, "POST", { ...extra, dryRun, mode, rows: payload.slice(i, i + 200), ...(linkKeys ? { people } : {}) });
         all.push(...j.results);
         for (const a of j.adds ?? []) { const m = made.get(a.label) ?? new Map(); a.names.forEach((n) => m.set(n.toLowerCase(), n)); made.set(a.label, m); }
+      }
+      if (linkKeys && !dryRun) {
+        const again = payload.filter((r) => linkKeys.some((k) => String(r![k] ?? "").trim()));
+        for (let i = 0; i < again.length; i += 100) {
+          const j = await api<{ results: Res[] }>(endpoint, "POST", { ...extra, link: true, rows: again.slice(i, i + 100) });
+          for (const x of j.results) { const k = all.findIndex((y) => y.row === x.row); if (k >= 0) all[k] = x; else all.push(x); }
+        }
       }
       setRes(all);
       setAdds([...made].map(([label, m]) => ({ label, names: [...m.values()] })));
@@ -162,6 +172,7 @@ export default function ImportWizard({
               {adds.map((a) => (
                 <p key={a.label}><b>{imported ? "Created" : "Will create"} {a.names.length} new {a.label}{a.names.length === 1 ? "" : a.label.endsWith("ch") ? "es" : "s"}:</b> {a.names.join(", ")}</p>
               ))}
+              {adds.some((a) => a.label === "branch") && <p className="mt-1 text-xs text-slate-500">New branches start with the company&apos;s own state. Check each one under Organisation and roles: the state decides professional tax.</p>}
             </div>
           )}
           {bad.length > 0 && (

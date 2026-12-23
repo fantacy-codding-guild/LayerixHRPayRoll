@@ -1,7 +1,7 @@
 import { redirect } from "next/navigation";
-import { getUser } from "@/lib/auth";
+import { getUser, homeOf } from "@/lib/auth";
 
 export default async function Home() {
   const u = await getUser();
-  redirect(!u ? "/login" : u.role === "emp" ? "/me" : "/hr");
+  redirect(!u ? "/login" : homeOf(u));
 }

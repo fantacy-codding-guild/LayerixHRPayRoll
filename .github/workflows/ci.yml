@@ -60,7 +60,7 @@ jobs:
       - name: End-to-end suites (fresh server per suite)
         run: |
           set -e
-          for s in phase0 org approvals expenses payables payouts storage pt phase5 phase6 phase7 phase8 tenancy; do
+          for s in phase0 org roles approvals expenses payables payouts storage pt phase5 phase6 phase7 phase8 tenancy; do
             npx next start -p 3100 > "server-$s.log" 2>&1 &
             PID=$!
             for i in $(seq 1 60); do curl -fs http://127.0.0.1:3100/api/health?live=1 > /dev/null && break; sleep 1; done

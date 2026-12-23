@@ -19,7 +19,7 @@ type A = any;
  */
 export const POST = handler(async (req: Request) => {
   const u = await requireUser();
-  if (u.role !== "emp") throw new HttpError(403, "Check-in is for employees");
+  if (!u.acc.emp) throw new HttpError(403, "Check-in is for employees");
   const f = await body(req, z.object({
     dir: z.enum(["in", "out"]), lat: z.number(), lng: z.number(), acc: z.number().nonnegative().max(100000),
     ts: z.number().int().positive(), mock: z.boolean().optional(),

@@ -53,6 +53,7 @@ export const POST = handler(async (req: Request) => {
     const key = String(emp._id);
     if (seen.has(key)) return fail("this employee appears twice in the file");
     seen.add(key);
+    if (key === String(a.u._id)) return fail("this is your own payslip: someone else must import it");
     if (["submitted", "confirmed"].includes(slipOf.get(key)?.finSt)) return fail("this payroll is with Finance: withdraw it or have Finance return it first");
     if ((emp.payFreq && emp.payFreq !== "monthly") || slipOf.get(key)?.ps) return fail("paid weekly or twice a month: generate and edit their payslips on the payroll page");
 

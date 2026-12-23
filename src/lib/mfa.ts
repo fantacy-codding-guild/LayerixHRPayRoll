@@ -12,8 +12,6 @@ import { newRecoveryCodes, newSecret, normRecovery, otpauthUri, verifyCode } fro
 type A = any;
 
 const rcHash = (code: string) => hmac(`mfa-rc:${normRecovery(code)}`);
-/** Who must use two-step login to release money: HR, finance staff and employees with finance access. */
-export const mfaExpected = (u: { role?: string; fin?: boolean }) => u.role === "hr" || u.role === "fin" || !!u.fin;
 
 async function me(u: SessionUser) {
   const x = await User.findById(u._id);
@@ -22,8 +20,9 @@ async function me(u: SessionUser) {
 }
 
 export async function mfaStatus(u: SessionUser) {
-  const x: A = await User.findById(u._id).select("role fin mfa.on mfa.at mfa.rc").lean();
-  return { on: !!x?.mfa?.on, since: x?.mfa?.at ?? null, recoveryLeft: x?.mfa?.rc?.length ?? 0, expected: mfaExpected(x ?? {}), thisSession: !!u.mfaOk };
+  const x: A = await User.findById(u._id).select("mfa.on mfa.at mfa.rc").lean();
+  return { on: !!x?.mfa?.on, since: x?.mfa?.at ?? null, recoveryLeft: x?.mfa?.rc?.length ?? 0, expected: u.acc.hr || u.acc.fin, // they need it to release money
+    thisSession: !!u.mfaOk };
 }
 
 /** Step 1: a new key for the authenticator app (needs the password, so a stolen open session can't attach a phone). */

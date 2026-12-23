@@ -22,7 +22,9 @@ export const POST = handler(async (req: Request) => {
   const { m, ...set } = await body(req, bulkZ);
   if (set.paid !== undefined) requireMfa(u); // marking salary credited releases money
   const co = await Company.findById(u.cid).select("lockedMonths finFlow");
-  const mine = a.slips({ m }); // branch HR: only their branch's payslips
+  // branch HR: only their branch's payslips. Marking salaries paid leaves out your own: someone else marks that one.
+  const mine = set.paid === undefined ? a.slips({ m }) : { $and: [a.slips({ m }), { uid: { $ne: u._id } }] };
+  const ownLeft = set.paid !== undefined && !!(await Payslip.exists({ cid: u.cid, m, uid: u._id }));
   if (set.pub !== undefined) {
     const pp = await payAccessFor(u, a.actor, "payroll.publish");
     if (!pp.all && (a.all || (a.uids ?? []).some((x) => !pp.has(x)))) throw new HttpError(403, "You can't publish payslips for everyone in this list");
@@ -56,5 +58,5 @@ export const POST = handler(async (req: Request) => {
       html: layout("Your payslip is ready", `Hello ${e.name}, your payslip for ${monthName(m)} has been published.`, undefined, { label: "View payslip", path: "/me/payslips" }),
     })));
   }
-  return ok({ updated: r.modifiedCount, emailed });
+  return ok({ updated: r.modifiedCount, emailed, ownLeft });
 });

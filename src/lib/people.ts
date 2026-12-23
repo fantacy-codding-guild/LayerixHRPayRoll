@@ -3,6 +3,7 @@ import { HttpError } from "./api";
 import { dropSession, type SessionUser } from "./auth";
 import { unitsHeadedBy } from "./org";
 import { audit } from "./audit";
+import { assertHrRemains } from "./position";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type A = any;
@@ -23,6 +24,7 @@ export async function softDelete(by: SessionUser, e: A, reason: string, label: s
   if (e.legalHold) throw new HttpError(409, "This record is under legal hold and can't be removed");
   const heads = await unitsHeadedBy(by.cid, e._id);
   if (heads.length) throw new HttpError(409, `${e.name} heads ${heads.join(", ")}. Choose a new head first.`);
+  await assertHrRemains(by.cid, e._id);
   const email = e.email;
   const done = await User.updateOne({ _id: e._id, cid: by.cid, deletedAt: { $exists: false } }, {
     $set: { deletedAt: new Date(), deletedBy: by._id, delReason: reason, delEmail: email, email: `deleted.${e._id}@deleted.invalid`, active: false, exited: true },

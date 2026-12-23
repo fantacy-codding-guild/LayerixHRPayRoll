@@ -1,5 +1,5 @@
 import { db } from "@/lib/db";
-import { User } from "@/lib/models";
+import { Branch, Department, Team, User } from "@/lib/models";
 import { handler, ok } from "@/lib/api";
 import { requireUser } from "@/lib/auth";
 import { loadUnits } from "@/lib/org";
@@ -14,8 +14,11 @@ const s = (v: unknown) => (v ? String(v) : null);
 export const GET = handler(async () => {
   const u = await requireUser();
   await db();
+  // everyone on the payroll, plus login-only accounts (HR, owner) that somebody reports to or that head a unit
+  const live = { cid: u.cid, exited: { $ne: true }, deletedAt: { $exists: false } };
+  const above = (await Promise.all([User.distinct("mgr", { ...live, role: "emp" }), Branch.distinct("head", { cid: u.cid, active: true }), Department.distinct("head", { cid: u.cid, active: true }), Team.distinct("lead", { cid: u.cid, active: true })])).flat().filter(Boolean);
   const [items, units] = await Promise.all([
-    User.find({ cid: u.cid, role: "emp", exited: { $ne: true } }).select("name eid desig dept branch email mgr teamId deptId branchId").sort({ name: 1 }).limit(3000).lean(),
+    User.find({ ...live, $or: [{ role: "emp" }, { _id: { $in: above } }] }).select("name eid desig dept branch email mgr teamId deptId branchId").sort({ name: 1 }).limit(3000).lean(),
     loadUnits(u.cid),
   ]);
   const listed = new Set(items.map((e: A) => String(e._id)));

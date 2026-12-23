@@ -29,6 +29,8 @@ export const PUT = handler(async (req: Request, { params }: { params: Promise<{ 
   const changed = amountKeys.some((k) => d[k] !== undefined && d[k] !== (s[k] ?? 0)) || (d.ex !== undefined && JSON.stringify(d.ex) !== JSON.stringify((s.ex ?? []).map((x: { n: string; t: string; a: number }) => ({ n: x.n, t: x.t, a: x.a }))));
   const willPub = d.pub ?? s.pub;
   const locked = isLocked(co, s.m);
+  // HR people can be on the payroll too: nobody types their own pay figures or marks their own salary as paid
+  if (String(s.uid) === String(u._id) && (changed || (d.paid !== undefined && !!d.paid !== !!s.paid))) throw new HttpError(403, "This is your own payslip. Someone else must change its amounts or mark it paid.");
   // submitted to / confirmed by Finance: amounts and publishing are frozen until it is returned or withdrawn (marking it paid is not)
   if (changed || recalc || sync || (d.pub !== undefined && d.pub !== !!s.pub)) assertNotWithFinance([s]);
   if (d.pub !== undefined && d.pub !== !!s.pub) {

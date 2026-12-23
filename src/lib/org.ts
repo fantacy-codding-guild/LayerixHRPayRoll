@@ -4,8 +4,8 @@ import { Types } from "mongoose";
 import { db } from "./db";
 import { Branch, Company, Department, Role, Team, User, UserRole } from "./models";
 import { HttpError } from "./api";
-import { requireUser, type SessionUser } from "./auth";
-import { can, hasCompanyWide, legacyGrants, LOCKED_ROLE, PERMS, reach, SENSITIVE_PERMS, SYSTEM_ROLES, type Actor, type Grant, type Perm, type Scope, type Target } from "./permissions";
+import { dropAllSessions, dropSession, requireUser, type SessionUser } from "./auth";
+import { can, hasCompanyWide, holdsRole, legacyGrants, LOCKED_ROLE, PERMS, reach, SENSITIVE_PERMS, SYSTEM_ROLES, type Actor, type Grant, type Perm, type Scope, type Target } from "./permissions";
 import type { OrgUnits } from "./reporting";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -31,9 +31,13 @@ export async function ensureSystemRoles(cid: unknown) {
     { $addToSet: { perms: "attendance.sites" }, $set: { sitesUpg: 1 } });
 }
 
-// Grants are cached briefly, like the session. Changing a role or an assignment calls dropGrants.
+// Grants are cached briefly, like the session. Changing a role or an assignment calls dropGrants. The session caches which
+// pages a person may use (acc), which comes from the grants, so both are forgotten together.
 const cache = new Map<string, { a: Actor; exp: number }>();
-export const dropGrants = (uid?: unknown) => { if (uid === undefined) cache.clear(); else cache.delete(String(uid)); };
+export const dropGrants = (uid?: unknown) => {
+  if (uid === undefined) { cache.clear(); dropAllSessions(); }
+  else { cache.delete(String(uid)); dropSession(String(uid)); }
+};
 
 export async function loadActor(u: SessionUser): Promise<Actor> {
   const key = String(u._id);
@@ -76,6 +80,29 @@ export async function sensitiveStaffFilter(cid: unknown) {
   if (keys.has("dept_manager")) or.push({ mscope: "dept" });
   if (keys.has("branch_manager")) or.push({ mscope: "branch" });
   return { $or: or, active: true, exited: { $ne: true } };
+}
+
+/**
+ * Active people who hold a role (system key or custom role id), however they came by it: the account type, an older flag
+ * or a role assignment. Pass `emp` to keep only those whose role covers that employee (a branch HR covers their branches).
+ */
+export async function roleHolders(cid: unknown, role: string, emp?: A): Promise<{ id: string; email: string; actor: Actor }[]> {
+  const r: A = await Role.findOne({ cid, ...(/^[0-9a-f]{24}$/.test(role) ? { _id: role } : { key: role }) }).select("_id").lean();
+  const uids = r ? await UserRole.distinct("uid", { cid, roleId: r._id }) : [];
+  const or: A[] = [{ _id: { $in: uids } }];
+  if (role === "hr_admin") or.push({ role: "hr" });
+  if (role === "md") or.push({ role: "md" });
+  if (role === "finance") or.push({ role: "fin" }, { fin: true });
+  if (role === "dept_manager") or.push({ mscope: "dept" });
+  if (role === "branch_manager") or.push({ mscope: "branch" });
+  const list: A[] = await User.find({ cid, active: true, exited: { $ne: true }, deletedAt: { $exists: false }, $or: or })
+    .select("cid role name email dept branch mscope bscope fin branchId deptId teamId").lean();
+  const out = [];
+  for (const x of list) {
+    const actor = await loadActor(x);
+    if (emp ? holdsRole(actor, role, targetOf(emp)) : actor.grants.some((g) => g.role === role && g.scope !== "self")) out.push({ id: String(x._id), email: x.email as string, actor });
+  }
+  return out;
 }
 
 /** Signed-in user who holds `perm` at some scope. Use `assertCan` / `reachFilter` to limit which records. */
@@ -138,6 +165,22 @@ export async function resolveUnitIds(cid: unknown, branch?: string, dept?: strin
     d = list.find((x: A) => b && String(x.branchId) === String(b._id)) ?? list.find((x: A) => !x.branchId) ?? (list.length === 1 ? list[0] : null);
   }
   return { branchId: b?._id ?? null, deptId: d?._id ?? null };
+}
+
+/**
+ * Where a person sits. Names must match the Organisation screen (so a typing mistake can't start a second list), and a
+ * team decides the department when none is given.
+ */
+export async function placeIn(cid: unknown, p: { branch?: string; dept?: string; teamId?: string | null }) {
+  const team: A = p.teamId ? await Team.findOne({ _id: p.teamId, cid, active: true }).select("deptId").lean() : null;
+  if (p.teamId && !team) throw new HttpError(400, "Team not found");
+  let { dept } = p;
+  if (team && !dept) dept = (await Department.findById(team.deptId).select("name").lean() as A)?.name;
+  const ids = await resolveUnitIds(cid, p.branch, dept);
+  if (p.branch && !ids.branchId) throw new HttpError(400, `There is no branch called "${p.branch}". Add it under Organisation first.`);
+  if (dept && !ids.deptId) throw new HttpError(400, `There is no department called "${dept}" for this branch. Add it under Organisation first.`);
+  if (team && String(team.deptId) !== String(ids.deptId)) throw new HttpError(400, "That team belongs to another department");
+  return { branch: p.branch ?? "", dept: dept ?? "", ...ids, teamId: team?._id ?? null };
 }
 
 /** Units this person heads, so they can't be marked as left until someone else takes over. */
