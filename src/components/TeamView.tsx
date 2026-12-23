@@ -8,14 +8,14 @@ import { inr, monthName } from "@/lib/fmt";
 // Month overview of a team (manager) or the whole company (HR). Click a person to see or fill their days.
 export default function TeamView({ hr }: { hr: boolean }) {
   const [m, setM] = useState(() => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 7)); // this IST month, read once
-  const { data, err } = useApi<Any>(`/api/attendance/summary?m=${m}`);
+  const { data, err, reload } = useApi<Any>(`/api/attendance/summary?m=${m}`);
   const [pick, setPick] = useState<Any>(null);
   const rows: Any[] = data?.rows ?? [];
   const showGross = rows.some((r) => r.gross !== null);
 
   return (
     <>
-      <PageHeader title={hr ? "Attendance" : "Team attendance"} subtitle={hr ? "Everyone's attendance. HR can correct any unlocked day." : "Fill days your team members forgot to mark. Days they already submitted can't be changed."}
+      <PageHeader title={hr ? "Attendance" : "Team attendance"} subtitle={hr ? "Click a person to see their month. HR can mark days they missed, until payroll for that month is locked." : "Fill days your team members forgot to mark. Days they already submitted can't be changed."}
         actions={<input type="month" value={m} onChange={(e) => setM(e.target.value)} className={inputCls + " !w-44"} />} />
       <Msg err={err} />
       <Card flush title={monthName(m)}>
@@ -38,7 +38,7 @@ export default function TeamView({ hr }: { hr: boolean }) {
           {data && !rows.length && <Empty title="No team members yet" text={hr ? "Add employees first." : "People who report to you appear here."} />}
         </div>
       </Card>
-      {pick && <div className="mt-6"><h2 className="mb-3 text-base font-semibold text-slate-900">{pick.name}</h2><AttendanceView key={pick.id} uid={pick.id} mode="fill" hr={hr} /></div>}
+      {pick && <div className="mt-6"><h2 className="mb-3 text-base font-semibold text-slate-900">{pick.name}</h2><AttendanceView key={`${pick.id}-${m}`} uid={pick.id} mode="fill" hr={hr} start={m} onSaved={reload} /></div>}
     </>
   );
 }

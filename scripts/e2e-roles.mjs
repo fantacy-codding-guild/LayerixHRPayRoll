@@ -298,6 +298,42 @@ try {
   r = await call(S.hr, "DELETE", `/api/employees/${P.newPune._id}`, { reason: "Added twice" });
   const gone = await doc("newPune");
   check("then they leave the lists but the record stays", r.status === 200 && !!gone?.deletedAt && !names(await list("branchHr")).includes("New Pune"), `${r.status} ${r.j.error}`);
+
+  console.log("\n[13] HR marks the past working days someone missed");
+  const pm = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5, 7) - 2, 1)).toISOString().slice(0, 7); // last month: all of it is over
+  const W = Array.from({ length: 31 }, (_, i) => `${pm}-${String(i + 1).padStart(2, "0")}`).filter((d) => { const x = new Date(d + "T00:00:00Z"); return x.toISOString().startsWith(pm) && x.getUTCDay() !== 0; });
+  const techId = new ObjectId(P.tech._id), att = (d) => C("atts").findOne({ uid: techId, d });
+  await C("users").updateOne({ _id: techId }, { $set: { doj: W[2] } });
+  await C("atts").insertOne({ cid, uid: techId, d: W[3], s: "WFH", tin: "09:30" });
+  await C("reqs").insertOne({ cid, uid: techId, ty: "leave", st: "pending", d: { c: "CL", from: W[4], to: W[4] } });
+  await C("companies").updateOne({ _id: cid }, { $push: { holidays: { d: W[5], n: "Test holiday" } } });
+  const open = [W[2], ...W.slice(6)], q = `/api/attendance?m=${pm}&uid=${P.tech._id}`, fillDays = (by, o = {}) => call(by, "POST", "/api/attendance/fill", { uid: P.tech._id, m: pm, days: open.slice(0, 3), s: "P", why: "Forgot to mark", ...o });
+  const line = async () => (await call(S.hr, "GET", `/api/attendance/summary?m=${pm}`)).j.rows?.find((x) => x.id === P.tech._id);
+  r = await call(S.hr, "GET", q);
+  check("HR sees the missed days: not before joining, on leave, on a holiday, on Sundays or already marked", eq(r.j.missed, open) && r.j.canFill === true, JSON.stringify({ m: r.j.missed, f: r.j.canFill }));
+  const lop0 = (await line())?.lop;
+  const no = await Promise.all([fillDays(P.tech), fillDays(P.lead), fillDays(P.branchMgr), fillDays(P.md), fillDays(P.fin)]);
+  check("the employee, a team lead, another branch's manager, the MD and Finance can't", no.every((x) => x.status === 403), no.map((x) => x.status).join());
+  check("a branch HR can't for another branch", (await fillDays(P.branchHr, { uid: P.techDelhi._id })).status === 403);
+  r = await fillDays(P.hrEmp, { uid: P.hrEmp._id });
+  check("HR can't fill their own missed days", r.status === 403 && /your own/.test(r.j.error), `${r.status} ${r.j.error}`);
+  const CAPS = P.hrEmp._id.toUpperCase(), mine13 = () => C("atts").countDocuments({ uid: new ObjectId(P.hrEmp._id), d: { $regex: `^${pm}` } });
+  const caps = await Promise.all([fillDays(P.hrEmp, { uid: CAPS }), call(P.hrEmp, "POST", "/api/attendance", { uid: CAPS, d: W[6], s: "P", why: "My own day" }), call(P.hrEmp, "GET", `/api/attendance?m=${pm}&uid=${CAPS}`)]);
+  check("... nor by writing their own id in capitals, on the one-day route either", caps[0].status >= 400 && caps[1].status === 400 && caps[2].j.self === true && caps[2].j.canFill === false && (await mine13()) === 0, JSON.stringify({ st: caps.map((x) => x.status), self: caps[2].j.self, rows: await mine13() }));
+  const bad = await Promise.all([fillDays(S.hr, { why: " " }), fillDays(S.hr, { s: "X" }), fillDays(S.hr, { days: [] }), fillDays(S.hr, { days: [W[3], W[4], W[5], today] })]);
+  check("needs a reason, a status and days that are really missed", eq(bad.map((x) => x.status), [400, 400, 400, 409]) && !(await C("atts").countDocuments({ uid: techId, by: { $exists: true } })), bad.map((x) => `${x.status} ${x.j.error}`).join(" | "));
+  r = await fillDays(P.branchHr, { days: [...open.slice(0, 3), W[3]] });
+  const own = await att(W[3]), filled = await att(open[0]);
+  check("their branch HR marks three days; the day the employee marked is untouched", r.j.marked === 3 && r.j.skipped === 1 && own.s === "WFH" && !own.by && filled.s === "P" && filled.bn === "HR Pune" && filled.why === "Forgot to mark" && String(filled.cid) === String(cid), JSON.stringify({ r: r.j, own, filled }));
+  await C("companies").updateOne({ _id: cid }, { $set: { lockedMonths: [pm] } });
+  const lk = await call(S.hr, "GET", q); r = await fillDays(S.hr, { days: open });
+  check("not in a month locked for payroll", r.status === 423 && lk.j.canFill === false, `${r.status} ${r.j.error}`);
+  await C("companies").updateOne({ _id: cid }, { $set: { lockedMonths: [] } });
+  const both13 = await Promise.all([fillDays(S.hr, { days: open }), fillDays(P.hrEmp, { days: open })]); // two HR people at the same moment
+  const rest = await C("atts").countDocuments({ uid: techId, by: { $exists: true } }), after = await line();
+  check("company HR marks the rest; two at once never make a day twice", both13.some((x) => x.status === 200) && both13.every((x) => [200, 409].includes(x.status)) && both13.reduce((a, x) => a + (x.j.marked ?? 0), 0) === open.length - 3 && rest === open.length, JSON.stringify({ b: both13.map((x) => [x.status, x.j]), rest, n: open.length }));
+  check("those days no longer count as loss of pay; only the day with leave waiting for approval still does", after?.unmarked === 1 && lop0 - after.lop === open.length, JSON.stringify({ lop0, after, n: open.length }));
+  check("who marked them is in the audit log", (await C("audits").countDocuments({ cid, e: "attendance", r: P.tech._id, sm: /missed day/ })) >= 2);
 } catch (e) {
   fail++; console.log("  FAIL  the suite stopped:", e);
 } finally {

@@ -11,12 +11,18 @@ const STATUS: Record<string, [string, string]> = {
   CS: ["Client site", "bg-plum-50 text-plum-700 ring-plum-100"], HD: ["Half day", "bg-amber-50 text-amber-800 ring-amber-200"], A: ["Absent", "bg-red-50 text-red-800 ring-red-200"],
 };
 
-/** mode "self": employee marks own days. mode "fill": manager or HR fills days for `uid` (reason required). */
-export default function AttendanceView({ uid, mode, hr = false }: { uid?: string; mode: "self" | "fill"; hr?: boolean }) {
-  const [m, setM] = useState(() => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 7)); // this IST month, read once
+const dayLabel = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", timeZone: "UTC" });
+
+/**
+ * mode "self": employee marks own days. mode "fill": manager or HR fills days for `uid` (reason required); HR can also
+ * mark all missed days of a month together. `start` = month to open on, `onSaved` = tell the page around it to reload.
+ */
+export default function AttendanceView({ uid, mode, hr = false, start, onSaved }: { uid?: string; mode: "self" | "fill"; hr?: boolean; start?: string; onSaved?: () => void }) {
+  const [m, setM] = useState(() => start || new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 7)); // else this IST month, read once
   const { data, err, reload } = useApi<Any>(`/api/attendance?m=${m}${uid ? `&uid=${uid}` : ""}`);
   const [day, setDay] = useState<string | null>(null);
   const [f, setF] = useState({ s: "P", tin: "", tout: "", why: "" });
+  const [bulk, setBulk] = useState<{ days: string[]; s: string; why: string } | null>(null); // HR: several missed days at once
   const [msg, setMsg] = useState({ err: "", ok: "" });
   const { run, busy } = useSubmit();
 
@@ -24,6 +30,7 @@ export default function AttendanceView({ uid, mode, hr = false }: { uid?: string
   const hol = new Map<string, string>((data?.holidays ?? []).map((h: Any) => [h.d, h.n]));
   const leaves: Any[] = data?.leaves ?? [];
   const today: string = data?.today ?? "";
+  const missed: string[] = data?.missed ?? [];
   const daysIn = new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0).getDate();
   const lead = (new Date(m + "-01T00:00:00Z").getUTCDay() + 6) % 7; // week starts Monday
   const dow = (d: string) => new Date(d + "T00:00:00Z").getUTCDay();
@@ -32,15 +39,25 @@ export default function AttendanceView({ uid, mode, hr = false }: { uid?: string
   function editable(d: string) {
     if (!data || data.locked || d > today) return false;
     const a = att.get(d);
-    if (mode === "self") return back(d) <= data.policy.attDays && !(a && a.by);
-    return hr ? true : !a && d < today && back(d) <= data.policy.mgrDays;
+    if (mode === "self" || data.self) return back(d) <= data.policy.attDays && !(a && a.by);
+    return hr ? data.canFill : !a && d < today && back(d) <= data.policy.mgrDays;
   }
 
   const post = (body: Record<string, unknown>, done: string) => run(async () => {
     setMsg({ err: "", ok: "" });
-    try { await api("/api/attendance", "POST", { ...body, uid: mode === "fill" ? uid : undefined }); setMsg({ err: "", ok: done }); setDay(null); reload(); }
+    try { await api("/api/attendance", "POST", { ...body, uid: mode === "fill" ? uid : undefined }); setMsg({ err: "", ok: done }); setDay(null); reload(); onSaved?.(); }
     catch (x) { setMsg({ err: (x as Error).message, ok: "" }); }
   });
+
+  const fillMissed = () => bulk && run(async () => {
+    setMsg({ err: "", ok: "" });
+    try {
+      const r = await api<{ marked: number }>("/api/attendance/fill", "POST", { uid, m, ...bulk });
+      setMsg({ err: "", ok: `${r.marked} day${r.marked === 1 ? "" : "s"} marked as ${STATUS[bulk.s][0].toLowerCase()}. If payslips for ${monthName(m)} are already prepared, press "Sync attendance" on the Payroll page.` });
+      setBulk(null); reload(); onSaved?.();
+    } catch (x) { setMsg({ err: (x as Error).message, ok: "" }); }
+  });
+  const goMonth = (by: number) => { setM(addMonths(m, by)); setDay(null); setBulk(null); };
 
   const counts = { P: 0, WFH: 0, CS: 0, HD: 0 } as Record<string, number>;
   att.forEach((a) => { if (counts[a.s] !== undefined) counts[a.s]++; });
@@ -73,10 +90,40 @@ export default function AttendanceView({ uid, mode, hr = false }: { uid?: string
 
       <Card flush title={`${data?.target?.name ?? ""} ${monthName(m)}`.trim()}
         right={<div className="flex items-center gap-2">
-          <button onClick={() => setM(addMonths(m, -1))} className="rounded-lg border border-slate-300 px-3 py-1 text-sm hover:bg-slate-50">Previous</button>
-          <button onClick={() => setM(addMonths(m, 1))} className="rounded-lg border border-slate-300 px-3 py-1 text-sm hover:bg-slate-50">Next</button>
+          <button onClick={() => goMonth(-1)} className="rounded-lg border border-slate-300 px-3 py-1 text-sm hover:bg-slate-50">Previous</button>
+          <button onClick={() => goMonth(1)} className="rounded-lg border border-slate-300 px-3 py-1 text-sm hover:bg-slate-50">Next</button>
         </div>}>
         {data?.locked && <p className="border-b border-amber-200 bg-amber-50 px-5 py-2 text-xs text-amber-800">Payroll for this month is locked, so attendance can no longer be changed.</p>}
+        {hr && data?.canFill && missed.length > 0 && !bulk && (
+          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-900">
+            <span>{missed.length} working day{missed.length === 1 ? "" : "s"} not marked. Each one counts as loss of pay until it is marked or covered by leave.</span>
+            <Btn variant="sec" onClick={() => { setDay(null); setMsg({ err: "", ok: "" }); setBulk({ days: missed, s: "P", why: "" }); }}>Mark missed days</Btn>
+          </div>
+        )}
+        {bulk && (
+          <div className="border-b border-slate-200 px-5 py-4">
+            <p className="text-sm font-medium text-slate-900">Which days did they work?</p>
+            <p className="mt-0.5 text-xs text-slate-500">Weekly offs, holidays and leave are not listed. Untick a day they were away.</p>
+            <div className="mt-3 flex flex-wrap gap-2">
+              {missed.map((d) => (
+                <label key={d} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${bulk.days.includes(d) ? "border-brand-500 bg-brand-50 text-brand-700" : "border-slate-300 text-slate-600"}`}>
+                  <input type="checkbox" checked={bulk.days.includes(d)} onChange={(e) => setBulk({ ...bulk, days: e.target.checked ? [...bulk.days, d] : bulk.days.filter((x) => x !== d) })} />{dayLabel(d)}
+                </label>
+              ))}
+            </div>
+            <div className="mt-4 grid gap-4 sm:grid-cols-4">
+              <label className="block"><span className="mb-1.5 block text-xs font-medium text-slate-600">Mark them as</span>
+                <select value={bulk.s} onChange={(e) => setBulk({ ...bulk, s: e.target.value })} className={inputCls}>
+                  {Object.keys(STATUS).map((k) => <option key={k} value={k}>{STATUS[k][0]}</option>)}
+                </select></label>
+              <label className="block sm:col-span-3"><span className="mb-1.5 block text-xs font-medium text-slate-600">Reason *</span><input value={bulk.why} maxLength={200} onChange={(e) => setBulk({ ...bulk, why: e.target.value })} placeholder="e.g. forgot to mark, confirmed by their manager" className={inputCls} /></label>
+            </div>
+            <div className="mt-4 flex gap-3">
+              <Btn disabled={busy || !bulk.days.length || bulk.why.trim().length < 3} onClick={fillMissed}>{busy ? "Saving..." : `Mark ${bulk.days.length} day${bulk.days.length === 1 ? "" : "s"}`}</Btn>
+              <Btn variant="sec" onClick={() => setBulk(null)}>Cancel</Btn>
+            </div>
+          </div>
+        )}
         <div className="grid grid-cols-7 gap-px bg-slate-200 text-xs">
           {["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"].map((d) => <div key={d} className="bg-slate-50 px-2 py-1.5 text-center font-medium text-slate-500">{d}</div>)}
           {Array.from({ length: lead }).map((_, i) => <div key={`b${i}`} className="min-h-[76px] bg-slate-50" />)}
@@ -84,10 +131,10 @@ export default function AttendanceView({ uid, mode, hr = false }: { uid?: string
             const d = `${m}-${String(i + 1).padStart(2, "0")}`;
             const a = att.get(d), h = hol.get(d), lv = leaves.find((l) => d >= l.from && d <= l.to);
             const off = (data?.weeklyOff ?? []).includes(dow(d));
-            const unmarked = !a && !lv && !h && !off && d < today;
+            const unmarked = missed.includes(d);
             const can = editable(d);
             return (
-              <button key={d} disabled={!can} onClick={() => { setDay(d); setF({ s: a?.s ?? "P", tin: a?.tin ?? "", tout: a?.tout ?? "", why: "" }); setMsg({ err: "", ok: "" }); }}
+              <button key={d} disabled={!can} onClick={() => { setBulk(null); setDay(d); setF({ s: a?.s ?? "P", tin: a?.tin ?? "", tout: a?.tout ?? "", why: "" }); setMsg({ err: "", ok: "" }); }}
                 className={`min-h-[76px] bg-white p-1.5 text-left align-top transition ${can ? "hover:bg-brand-50" : "cursor-default"} ${d === today ? "ring-2 ring-inset ring-brand-500" : ""} ${day === d ? "bg-brand-50" : ""}`}>
                 <span className={`text-xs ${d === today ? "font-bold text-brand-700" : "text-slate-500"}`}>{i + 1}</span>
                 {a && <span className={`mt-1 block rounded px-1 py-0.5 text-[10px] font-medium ring-1 ring-inset ${STATUS[a.s]?.[1]}`}>{STATUS[a.s]?.[0]}{a.by ? " *" : ""}{a.tin ? ` ${a.tin}` : ""}</span>}

@@ -159,6 +159,12 @@ Everything is in `docs/runbooks.md`:
 | 9. Statutory reports: PF ECR, ESIC, PT, TDS 24Q data | HR / Finance | *Statutory reports* |
 | 10. Lock the month. A locked month can't be changed; corrections go into next month as arrears | HR administrator | *Payroll* |
 
+**Someone forgot to mark attendance?** An unmarked working day counts as loss of pay. In *Attendance*, choose the month,
+click the person and press **Mark missed days**: all their unmarked working days are ticked, so untick any day they were
+away, give a reason and save. Weekly offs, holidays, leave and days before they joined are left out, and a day they marked
+themselves is never changed (click a single day to correct it). If the payslips are already prepared, press
+**Sync attendance** on the Payroll page. HR can't do this for themselves, or in a locked month.
+
 Reimbursements are paid apart from salary, on their own dates (for example the 5th and the 20th). Layerix tracks what
 is pending and what is already paid, so nothing is paid twice.
 
