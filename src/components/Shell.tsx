@@ -5,6 +5,7 @@ import { ReactNode, useEffect, useState } from "react";
 import { Avatar, Logo } from "./ui";
 import { Icon, IconName } from "./icons";
 import { api } from "@/lib/client";
+import type { Workspace } from "@/lib/nav";
 
 export type NavEntry = { section: string } | { href: string; label: string; icon: IconName; badge?: boolean };
 
@@ -17,13 +18,20 @@ function BrandMark({ brand, className }: { brand?: Brand; className: string }) {
   return <Logo className={className} />;
 }
 
-/** `other`: the person's second workspace (HR people who are also employees have two). */
-export default function Shell({ name, roleLabel, nav, securityHref, brand, other, children }: { name: string; roleLabel: string; nav: NavEntry[]; securityHref: string; brand?: Brand; other?: { href: string; label: string }; children: ReactNode }) {
+const hasBadge = (nav: NavEntry[]) => nav.some((n) => "badge" in n && n.badge);
+const holds = (w: Workspace, path: string) => w.nav.some((n) => "href" in n && n.href !== "/me" && (path === n.href || path.startsWith(n.href + "/")));
+
+/** `accounts`: what this login can switch between (office, manager, own). Someone with one account sees no switch. */
+export default function Shell({ name, roleLabel, accounts, securityHref, brand, children }: { name: string; roleLabel: string; accounts: Workspace[]; securityHref: string; brand?: Brand; children: ReactNode }) {
   const path = usePathname();
+  const byKey = (k: Workspace["key"]) => accounts.find((w) => w.key === k);
+  const mgr = byKey("mgr");
+  const here = (path.startsWith("/hr") ? byKey("hr") : mgr && holds(mgr, path) ? mgr : byKey("me")) ?? accounts[0];
+  const others = accounts.filter((w) => w !== here), nav = here?.nav ?? [];
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [count, setCount] = useState(0);
-  const wantsBadge = nav.some((n) => "badge" in n && n.badge);
+  const wantsBadge = accounts.some((w) => hasBadge(w.nav));
   const active = (h: string) => (h === "/hr" || h === "/me" ? path === h : path === h || path.startsWith(h + "/"));
 
   useEffect(() => {
@@ -37,13 +45,21 @@ export default function Shell({ name, roleLabel, nav, securityHref, brand, other
     router.refresh();
   }
 
+  // requests waiting in the account you are not in
+  const waiting = (w: Workspace) => count > 0 && hasBadge(w.nav) && !hasBadge(nav) && <span className="rounded-full bg-red-500 px-1.5 text-[11px] font-semibold text-white">{count}</span>;
+
   const sidebar = (
     <div className="flex h-full flex-col bg-white">
       <div className="border-b border-slate-100 px-5 py-5"><BrandMark brand={brand} className="h-11" /></div>
-      {other && (
-        <Link href={other.href} onClick={() => setOpen(false)} className="mx-3 mt-3 flex items-center gap-2 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm font-medium text-brand-800 hover:bg-brand-100">
-          <Icon name={other.href === "/me" ? "user" : "shield"} className="h-4 w-4" /> {other.label}
-        </Link>
+      {others.length > 0 && (
+        <div className="mx-3 mt-3 space-y-1.5">
+          <p className="px-1 text-xs text-slate-500">You are in <b className="font-semibold text-slate-900">{here.label}</b></p>
+          {others.map((w) => (
+            <Link key={w.key} href={w.href} onClick={() => setOpen(false)} className="flex items-center gap-2 rounded-lg border border-brand-200 bg-brand-50 px-3 py-2 text-sm font-medium text-brand-800 hover:bg-brand-100">
+              <Icon name="swap" className="h-4 w-4" /> <span className="flex-1">Switch to {w.label}</span>{waiting(w)}
+            </Link>
+          ))}
+        </div>
       )}
       <nav className="flex-1 overflow-y-auto px-3 py-3">
         {nav.map((n, i) =>
@@ -79,6 +95,7 @@ export default function Shell({ name, roleLabel, nav, securityHref, brand, other
       <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 border-r border-slate-200 lg:block">{sidebar}</aside>
       <header className="sticky top-0 z-20 flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 lg:hidden">
         <BrandMark brand={brand} className="h-8" />
+        {others[0] && <Link href={others[0].href} className="ml-auto mr-2 flex items-center gap-1.5 rounded-lg border border-brand-200 bg-brand-50 px-2.5 py-1.5 text-xs font-medium text-brand-800"><Icon name="swap" className="h-3.5 w-3.5" />{others[0].label}{waiting(others[0])}</Link>}
         <button onClick={() => setOpen(true)} aria-label="Open menu" className="rounded-lg p-2 text-slate-600 hover:bg-slate-100"><Icon name="menu" /></button>
       </header>
       {open && (

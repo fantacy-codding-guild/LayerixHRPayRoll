@@ -32,7 +32,7 @@ export const POST = handler(async (req: Request) => {
       if (!r || !e) throw new Error("Request not found");
       const out = await decide(u, r, e, decision, note, co);
       const obo = out.onBehalfOf ? ` on behalf of ${r.steps.find((s: { st: string }) => s.st === "pending")?.un ?? out.onBehalfOf} (delegation)` : "";
-      await audit(u, decision === "approved" ? "approve" : "reject", r.ty, r._id, `${e.name}: ${decision}${obo}${note ? ` (${note.slice(0, 80)})` : ""}`);
+      await audit(u, decision === "approved" ? "approve" : "reject", r.ty === "att" ? "attendance" : r.ty, r._id, `${e.name}: ${r.ty === "att" ? `${r.d.n} missed day(s) in ${r.d.m} = ${r.d.s}, ` : ""}${decision}${obo}${note ? ` (${note.slice(0, 80)})` : ""}`);
       results.push({ id, ok: true });
     } catch (x) { results.push({ id, ok: false, error: (x as Error).message }); }
   }

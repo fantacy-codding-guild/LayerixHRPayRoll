@@ -12,7 +12,7 @@ export default function Page() {
   return (
     <>
       <PageHeader title="Team overview" subtitle={`${fmtDate(d.today)}${d.off ? ", a weekly off" : ""}`}
-        actions={<><Link href="/me/people" className={btnCls("sec")}>People</Link><Link href="/me/team" className={btnCls("sec")}>Team attendance</Link></>} />
+        actions={<><Link href="/me/team-leave" className={btnCls("sec")}>Team leave</Link><Link href="/me/team" className={btnCls("pri")}>Mark attendance</Link></>} />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
         <Stat label="People you look after" value={d.people} sub={d.invited ? `${d.invited} haven't signed in yet` : undefined} />
         <Stat tone="accent" label="In today" value={d.present} sub={d.people ? `of ${d.people}` : undefined} />
@@ -20,7 +20,7 @@ export default function Page() {
         <Link href="/me/approvals" className="block rounded-xl focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"><Stat tone="amber" label="Waiting for you" value={d.waiting} sub={d.waiting ? "Open approvals" : "Nothing to approve"} /></Link>
       </div>
       <div className="mt-6 grid gap-6 lg:grid-cols-3">
-        <Card flush title="Not marked today" subtitle="No attendance yet, and not on leave" className="lg:col-span-1">
+        <Card flush title="Not marked today" subtitle="No attendance yet, and not on leave" className="lg:col-span-1" right={d.unmarked.length > 0 && <Link href="/me/team" className="whitespace-nowrap text-sm font-medium text-brand-600 hover:text-brand-700">Mark them</Link>}>
           {d.unmarked.length ? (
             <ul className="max-h-96 divide-y divide-slate-100 overflow-y-auto">
               {d.unmarked.map((p: Any) => <li key={p.id} className="flex items-center gap-3 px-5 py-3"><Avatar name={p.name} /><div><p className="text-sm font-medium text-slate-900">{p.name}</p><p className="text-xs text-slate-500">{[p.eid, p.desig].filter(Boolean).join(", ")}</p></div></li>)}

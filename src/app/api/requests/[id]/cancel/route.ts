@@ -21,6 +21,6 @@ export const POST = handler(async (_: Request, { params }: { params: Promise<{ i
   const done = await Req.updateOne({ _id: r._id, st: r.st }, { $set: { st: r.ty === "help" ? "closed" : "cancelled" } });
   if (!done.modifiedCount) throw new HttpError(409, "This request changed meanwhile. Refresh and try again.");
   if (r.ty === "exp") await releaseLines(r._id); // the lines go back to drafts so they can be fixed and resubmitted
-  await audit(u, "cancel", r.ty, r._id, `${u.name} cancelled a ${r.ty} request`);
+  await audit(u, "cancel", r.ty === "att" ? "attendance" : r.ty, r._id, `${u.name} cancelled ${r.ty === "att" ? "an attendance" : `a ${r.ty}`} request`);
   return ok();
 });

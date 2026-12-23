@@ -7,7 +7,7 @@ import DelegationsView from "@/components/DelegationsView";
 import { inr } from "@/lib/fmt";
 
 const TABS = ["Approval rules", "Hand-offs"] as const;
-const TYPE: Record<string, string> = { exp: "Expense claim", leave: "Leave", reimb: "Reimbursement", loan: "Loan / advance" };
+const TYPE: Record<string, string> = { exp: "Expense claim", leave: "Leave", reimb: "Reimbursement", loan: "Loan / advance", att: "Attendance request" };
 const P0 = { name: "", type: "reimb", minAmount: 0, maxAmount: "", branchId: "", deptId: "", steps: [] as string[], active: true };
 
 export default function Page() {
@@ -44,7 +44,7 @@ function Rules() {
   const submit = (e: FormEvent) => { e.preventDefault(); send(id ? "PUT" : "POST", id ? `/api/approval-policies/${id}` : "/api/approval-policies", f, id ? "Rule saved. New requests use it; requests already raised keep their approvers." : "Rule added."); };
   const move = (i: number, d: number) => { const s = [...f.steps]; [s[i], s[i + d]] = [s[i + d], s[i]]; setF({ ...f, steps: s }); };
   const unitText = (p: Any) => [unit(org?.branches, p.branchId), unit(org?.departments, p.deptId)].filter(Boolean).join(" / ") || "Whole company";
-  const band = (p: Any) => (p.type === "leave" ? `${p.minAmount}${p.maxAmount != null ? ` to ${p.maxAmount}` : "+"} day(s)` : `${inr(p.minAmount)}${p.maxAmount != null ? ` to ${inr(p.maxAmount)}` : " and above"}`);
+  const band = (p: Any) => (["leave", "att"].includes(p.type) ? `${p.minAmount}${p.maxAmount != null ? ` to ${p.maxAmount}` : "+"} day(s)` : `${inr(p.minAmount)}${p.maxAmount != null ? ` to ${inr(p.maxAmount)}` : " and above"}`);
 
   return (
     <>
@@ -83,8 +83,8 @@ function Rules() {
               </select>
             </label>
             <div className="grid grid-cols-2 gap-3">
-              <Input label={f.type === "leave" ? "From (days)" : "From (₹)"} type="number" min={0} step="0.01" value={f.minAmount} onChange={(e) => setF({ ...f, minAmount: e.target.value })} />
-              <Input label={f.type === "leave" ? "Up to (days)" : "Up to (₹)"} type="number" min={0} step="0.01" value={f.maxAmount} onChange={(e) => setF({ ...f, maxAmount: e.target.value })} hint="Empty = no limit" />
+              <Input label={["leave", "att"].includes(f.type) ? "From (days)" : "From (₹)"} type="number" min={0} step="0.01" value={f.minAmount} onChange={(e) => setF({ ...f, minAmount: e.target.value })} />
+              <Input label={["leave", "att"].includes(f.type) ? "Up to (days)" : "Up to (₹)"} type="number" min={0} step="0.01" value={f.maxAmount} onChange={(e) => setF({ ...f, maxAmount: e.target.value })} hint="Empty = no limit" />
             </div>
             <div className="grid grid-cols-2 gap-3">
               <label className="block"><span className="mb-1.5 block text-xs font-medium text-slate-600">Branch</span>

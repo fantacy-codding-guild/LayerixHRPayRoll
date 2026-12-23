@@ -46,20 +46,23 @@ export function staffNav(acc: Access, a: Actor): NavEntry[] {
   ]);
 }
 
-/** Everyone with an employee record. `approves`: they decide requests (as a manager, or standing in for one). */
-export function employeeNav(acc: Access, a: Actor, approves: boolean): NavEntry[] {
-  const team = over(a, "attendance.view") || over(a, "employee.view");
-  // HR, Finance and the owner have these on their own menu
+/**
+ * The manager account: the people someone looks after. Empty when there is nobody, so an ordinary employee has no second
+ * account to switch to. HR has all of this on the HR menu. `approves`: they decide requests (as a manager, or standing in).
+ */
+export function managerNav(acc: Access, a: Actor, approves: boolean): NavEntry[] {
+  // Finance and the owner see everyone from their own menu; they get this one only for people they head themselves
+  if (acc.hr || (acc.staff && !over(a, "attendance.fill"))) return [];
   const pays = !acc.staff && over(a, "payable.view"), docs = !acc.staff && over(a, "document.view");
   return tidy([
-    { href: "/me", label: "Overview", icon: "dashboard" },
+    (over(a, "attendance.view") || over(a, "employee.view")) && { href: "/me/manage", label: "Team overview", icon: "dashboard" },
     { section: "My team" },
-    team && !acc.staff && { href: "/me/manage", label: "Team overview", icon: "chart" },
-    over(a, "employee.view") && !acc.staff && { href: "/me/people", label: "People", icon: "users" },
-    over(a, "attendance.view") && !acc.staff && { href: "/me/team", label: "Team attendance", icon: "clock" },
-    approves && !acc.staff && { href: "/me/approvals", label: "Approvals", icon: "inbox", badge: true },
-    over(a, "expense.view_team") && !acc.staff && { href: "/me/spend", label: "Team spend", icon: "chart" },
-    over(a, "attendance.sites") && !acc.staff && { href: "/me/locations", label: "Check-in locations", icon: "company" },
+    over(a, "attendance.view") && { href: "/me/team", label: "Team attendance", icon: "clock" },
+    over(a, "leave.approve") && { href: "/me/team-leave", label: "Team leave", icon: "calendar" },
+    approves && { href: "/me/approvals", label: "Approvals", icon: "inbox", badge: true },
+    over(a, "employee.view") && { href: "/me/people", label: "People", icon: "users" },
+    over(a, "expense.view_team") && { href: "/me/spend", label: "Team spend", icon: "chart" },
+    over(a, "attendance.sites") && { href: "/me/locations", label: "Check-in locations", icon: "company" },
     docs && { href: "/me/employee-documents", label: "Employee documents", icon: "file" },
     approves && { href: "/me/delegation", label: "Away? Hand off approvals", icon: "users" },
     { section: "Payments" },
@@ -67,6 +70,13 @@ export function employeeNav(acc: Access, a: Actor, approves: boolean): NavEntry[
     pays && { href: "/me/payments", label: "Payments", icon: "download" },
     pays && { href: "/me/payouts", label: "Payout calendar", icon: "calendar" },
     pays && { href: "/me/bank-formats", label: "Bank file formats", icon: "file" },
+  ]);
+}
+
+/** Everyone with an employee record: their own time, money and details. */
+export function employeeNav(acc: Access, a: Actor, approves: boolean): NavEntry[] {
+  return tidy([
+    { href: "/me", label: "Overview", icon: "dashboard" },
     { section: "My time" },
     { href: "/me/attendance", label: "Attendance", icon: "clock" },
     { href: "/me/leave", label: "Leave", icon: "calendar" },
@@ -82,5 +92,17 @@ export function employeeNav(acc: Access, a: Actor, approves: boolean): NavEntry[
     { href: "/me/helpdesk", label: "Help desk", icon: "chat" },
     { href: "/me/directory", label: "Directory", icon: "users" },
     { href: "/me/profile", label: "My profile", icon: "user" },
+    approves && !managerNav(acc, a, approves).length && { href: "/me/delegation", label: "Away? Hand off approvals", icon: "users" },
   ]);
+}
+
+export type Workspace = { key: "hr" | "mgr" | "me"; label: string; href: string; nav: NavEntry[] };
+/** The accounts one login can switch between: office work, the people they manage, and their own employee pages. */
+export function workspaces(acc: Access, a: Actor, approves: boolean): Workspace[] {
+  const mgr = managerNav(acc, a, approves), first = mgr.find((x) => "href" in x);
+  return [
+    ...(acc.staff ? [{ key: "hr" as const, label: acc.hr ? "HR account" : acc.md ? "Director account" : "Finance account", href: "/hr", nav: staffNav(acc, a) }] : []),
+    ...(acc.emp && first && "href" in first ? [{ key: "mgr" as const, label: "Manager account", href: first.href, nav: mgr }] : []),
+    ...(acc.emp ? [{ key: "me" as const, label: "My account", href: "/me", nav: employeeNav(acc, a, approves) }] : []),
+  ];
 }

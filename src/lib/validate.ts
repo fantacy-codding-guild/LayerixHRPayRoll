@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { REQ_TYPES } from "./approvals.ts";
 import { POSITION_KINDS } from "./positionkinds.ts";
 import { isDate } from "./dates.ts";
 
@@ -180,7 +181,7 @@ export const empEditZ = empZ.extend({ position: positionZ.optional() });
 const ymd = realDayZ();
 export const policyZ = z.object({
   name: txt(60),
-  type: z.enum(["leave", "reimb", "loan", "exp"]),
+  type: z.enum(REQ_TYPES),
   minAmount: z.coerce.number().min(0).max(100000000).default(0),
   maxAmount: z.union([z.coerce.number().min(0).max(100000000), z.literal(""), z.null()]).transform((v) => (v === "" || v === null ? null : v)).default(null),
   branchId: optOid, deptId: optOid,
@@ -191,7 +192,7 @@ export const delegationZ = z.object({
   fromUid: optOid, // empty = yourself; HR with role.manage may set it for someone else
   toUid: oidZ,
   fromDate: ymd, toDate: ymd,
-  types: z.array(z.enum(["leave", "reimb", "loan", "exp"])).max(4).default([]),
+  types: z.array(z.enum(REQ_TYPES)).max(REQ_TYPES.length).default([]),
   reason: txt(200),
 });
 

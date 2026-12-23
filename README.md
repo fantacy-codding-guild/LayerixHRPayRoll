@@ -62,7 +62,7 @@ npx tsc --noEmit && npx eslint .
 CI (`.github/workflows/ci.yml`) runs type check, lint, unit tests and `npm audit` on every push and pull request, then
 every end-to-end suite against a throwaway MongoDB replica set with fresh random secrets.
 
-The end-to-end suites (`npm run e2e:org`, `e2e:roles` (signs in as every kind of person), `e2e:approvals`, `e2e:expenses`, `e2e:phase0`, `e2e:storage`, `e2e:payables`, `e2e:payouts`) need a running server and a **throwaway database whose name ends in `_e2e`**. They refuse to run otherwise and drop that database at the end. Start the server on the test database with mail off:
+The end-to-end suites (`npm run e2e:org`, `e2e:roles` (signs in as every kind of person), `e2e:approvals`, `e2e:attendance`, `e2e:expenses`, `e2e:phase0`, `e2e:storage`, `e2e:payables`, `e2e:payouts`) need a running server and a **throwaway database whose name ends in `_e2e`**. They refuse to run otherwise and drop that database at the end. Start the server on the test database with mail off:
 
 ```bash
 MONGODB_URI=<uri ending in /payroll_e2e> RESEND_API_KEY= COOKIE_INSECURE=1 npx next start -p 3100

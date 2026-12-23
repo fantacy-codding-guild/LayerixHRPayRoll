@@ -3,7 +3,8 @@ import { FormEvent, ReactNode, useState } from "react";
 import { api } from "@/lib/client";
 import { Badge, Btn, Card, Empty, Input, Msg, PageHeader, inputCls } from "./ui";
 import { useApi, useSubmit, type Any } from "./hooks";
-import { fmtDate, inr } from "@/lib/fmt";
+import { fmtDate, inr, monthName } from "@/lib/fmt";
+import { ATT_LABEL } from "@/lib/consts";
 
 export type FieldDef = { k: string; label: string; kind: "text" | "number" | "date" | "select" | "area"; options?: { v: string; l: string }[]; required?: boolean; hint?: string; show?: (f: Record<string, string>) => boolean };
 
@@ -31,9 +32,13 @@ export function Steps({ r }: { r: Any }) {
   );
 }
 
+/** "2026-11-03" as "Tue 3". */
+export const dayName = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", timeZone: "UTC" });
+
 export function describe(r: Any): { title: string; lines: string[] } {
   const d = r.d || {};
   if (r.ty === "leave") return { title: `${d.c}: ${fmtDate(d.from)}${d.to !== d.from ? ` to ${fmtDate(d.to)}` : d.half ? ` (${d.half === "am" ? "first" : "second"} half)` : ""}`, lines: [`${d.days} day(s)`, d.why].filter(Boolean) };
+  if (r.ty === "att") return { title: `Attendance: ${d.n} day${d.n === 1 ? "" : "s"} in ${monthName(d.m)} as ${(ATT_LABEL[d.s] ?? d.s).toLowerCase()}`, lines: [(d.days ?? []).map(dayName).join(", "), d.tin || d.tout ? `${d.tin || "?"} to ${d.tout || "?"} each day` : "", d.why].filter(Boolean) };
   if (r.ty === "exp") return { title: `Expense claim: ${inr(d.amt)}${r.st !== "pending" && d.apAmt != null && d.apAmt !== d.amt ? ` (approved ${inr(d.apAmt)})` : ""}`, lines: [`${d.lines?.length ?? 0} line(s), ${fmtDate(d.from)} to ${fmtDate(d.to)}`, d.title].filter(Boolean) };
   if (r.ty === "reimb") return { title: `${d.cat}: ${inr(d.amt)}`, lines: [`Bill date ${fmtDate(d.date)}`, d.billNo && `Bill no. ${d.billNo}`, d.note].filter(Boolean) };
   if (r.ty === "loan") return { title: `${d.kind === "advance" ? "Salary advance" : "Loan"}: ${inr(d.amt)}`, lines: [`${d.months} month(s), EMI ${inr(d.emi)}`, d.start && `EMI starts ${d.start}`, d.why].filter(Boolean) };

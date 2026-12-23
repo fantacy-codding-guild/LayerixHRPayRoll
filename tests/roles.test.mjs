@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SYSTEM_ROLES, accessOf, can, manages, holdsSensitive } from "../src/lib/permissions.ts";
 import { POSITIONS, POSITION_KINDS, positionFromText, positionInfo, same } from "../src/lib/positionkinds.ts";
-import { employeeNav, staffNav } from "../src/lib/nav.ts";
+import { employeeNav, managerNav, staffNav, workspaces } from "../src/lib/nav.ts";
 import { cleanEmp } from "../src/lib/import.ts";
 import { canonical } from "../src/lib/orgmigrate.ts";
 
@@ -42,13 +42,26 @@ test("a company role held at a small scope opens nothing", () => {
 
 test("menus: managers get team pages, never pay, payroll or settings", () => {
   for (const k of ["team_lead", "dept_manager", "branch_manager"]) {
-    const nav = hrefs(employeeNav(accessOf("emp", WHO[k]), WHO[k], true));
-    for (const h of ["/me/manage", "/me/people", "/me/team", "/me/approvals", "/me/payslips"]) assert.ok(nav.includes(h), `${k} has ${h}`);
+    const nav = hrefs(managerNav(accessOf("emp", WHO[k]), WHO[k], true));
+    for (const h of ["/me/manage", "/me/people", "/me/team", "/me/team-leave", "/me/approvals"]) assert.ok(nav.includes(h), `${k} has ${h}`);
     for (const h of ["/me/payments", "/me/bank-formats", "/me/payroll-review"]) assert.ok(!nav.includes(h), `${k} must not have ${h}`);
     assert.equal(holdsSensitive(WHO[k]), false, `${k} holds nothing that reaches salaries or money`);
   }
   const emp = hrefs(employeeNav(accessOf("emp", WHO.employee), WHO.employee, false));
-  assert.ok(!emp.some((h) => ["/me/manage", "/me/people", "/me/team", "/me/approvals", "/me/delegation"].includes(h)), emp.join());
+  assert.ok(!emp.some((h) => ["/me/manage", "/me/people", "/me/team", "/me/team-leave", "/me/approvals", "/me/delegation"].includes(h)), emp.join());
+});
+
+test("accounts to switch between: a manager has two, an employee one", () => {
+  const keys = (k, role = "emp", approves = false) => workspaces(accessOf(role, WHO[k]), WHO[k], approves).map((w) => `${w.label}:${w.href}`).join(" ");
+  assert.equal(keys("employee"), "My account:/me");
+  for (const k of ["team_lead", "dept_manager", "branch_manager"]) assert.equal(keys(k, "emp", true), "Manager account:/me/manage My account:/me", k);
+  assert.equal(keys("employee", "emp", true), "Manager account:/me/approvals My account:/me", "standing in for a manager");
+  for (const k of ["hr", "branch_hr"]) assert.equal(keys(k, "emp", true), "HR account:/hr My account:/me", "HR marks and approves from the HR pages");
+  assert.equal(keys("finance"), "Finance account:/hr My account:/me");
+  assert.equal(keys("md"), "Director account:/hr My account:/me");
+  assert.equal(keys("hr", "hr"), "HR account:/hr", "a login-only HR has nothing to switch to");
+  const finHead = actor(g("finance", "company"), g("dept_manager", "dept", SALES));
+  assert.deepEqual(workspaces(accessOf("emp", finHead), finHead, true).map((w) => w.key), ["hr", "mgr", "me"], "Finance who also heads a department");
 });
 
 test("menus: a branch HR has no company-wide pages; Finance and the owner have their own", () => {
@@ -62,7 +75,7 @@ test("menus: a branch HR has no company-wide pages; Finance and the owner have t
 });
 
 test("menus never show a heading with nothing under it", () => {
-  for (const k of POSITION_KINDS) for (const nav of [staffNav(accessOf("emp", WHO[k]), WHO[k]), employeeNav(accessOf("emp", WHO[k]), WHO[k], false)])
+  for (const k of POSITION_KINDS) for (const nav of [staffNav(accessOf("emp", WHO[k]), WHO[k]), managerNav(accessOf("emp", WHO[k]), WHO[k], true), employeeNav(accessOf("emp", WHO[k]), WHO[k], false)])
     nav.forEach((x, i) => { if ("section" in x) assert.ok(nav[i + 1] && !("section" in nav[i + 1]), `${k}: "${x.section}" is empty`); });
 });
 

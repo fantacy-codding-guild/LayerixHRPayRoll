@@ -6,7 +6,7 @@ import { useApi, useSubmit, type Any } from "./hooks";
 import { fmtDate } from "@/lib/fmt";
 import { todayIST } from "@/lib/dates";
 
-const TYPES = [["exp", "Expense claims"], ["leave", "Leave"], ["reimb", "Reimbursements"], ["loan", "Loans and advances"]] as const;
+const TYPES = [["exp", "Expense claims"], ["leave", "Leave"], ["reimb", "Reimbursements"], ["loan", "Loans and advances"], ["att", "Attendance requests"]] as const;
 
 /** Hand off approvals while away. Employees manage their own; role managers (HR) can set one up for anyone. */
 export default function DelegationsView() {

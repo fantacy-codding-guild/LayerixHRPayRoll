@@ -163,26 +163,38 @@ Everything is in `docs/runbooks.md`:
 click the person and press **Mark missed days**: all their unmarked working days are ticked, so untick any day they were
 away, give a reason and save. Weekly offs, holidays, leave and days before they joined are left out, and a day they marked
 themselves is never changed (click a single day to correct it). If the payslips are already prepared, press
-**Sync attendance** on the Payroll page. HR can't do this for themselves, or in a locked month.
+**Sync attendance** on the Payroll page. HR can't do this for themselves, or in a locked month. The employee can also ask
+for it themselves (see B4), and *Attendance > One day, everyone* marks all people for one day.
 
 Reimbursements are paid apart from salary, on their own dates (for example the 5th and the 20th). Layerix tracks what
 is pending and what is already paid, so nothing is paid twice.
 
 ## B3. Managers and team leaders
 
+Anyone who manages people has two accounts on one login: **My account** (own attendance, leave and payslips) and
+**Manager account** (their people). The **Switch to** button is at the top of the menu, and on a phone at the top of the
+page. Someone who manages nobody doesn't have the button.
+
 - **Team overview:** who is in today, who hasn't marked attendance, who is on leave and what waits for you.
 - **People:** everyone in your team, department or branch, without salaries.
 - **Approvals:** leave, expense claims and help-desk requests from your team arrive under *Approvals*. You can
   approve part of a claim line (₹800 of ₹1,000, for example).
 - **Away?** Under *Away? Hand off approvals* you can name someone to approve for you while you're out.
-- **Team attendance** and **team spend** show only your own people.
+- **Team attendance:** *One day, everyone* lists your people with buttons for Present, Absent, Half day, Work from home and
+  Client site, for today and the last 7 days (HR sets the number). Press a button again to take a mark back. You can't
+  change a day the person marked themselves. *Whole month* shows one person's calendar.
+- **Team leave:** approve or reject leave, see how many days each person has left, and every leave of the year.
+- **Attendance requests** for older days arrive under *Approvals*. Approving one marks the days.
+- **Team spend** shows only your own people.
 - **Check-in locations:** you can add your team's office or site, with a radius, so the team can check in by GPS.
 
 ## B4. Employees
 
 - **Payslips:** download any month as a PDF.
 - **Attendance:** check in and out from the phone or browser (GPS, if your company uses it; you agree to the location
-  notice first and can withdraw it).
+  notice first and can withdraw it). Forgot a day? Mark the last 2 days yourself (HR sets the number). For older days, up to
+  90 days back, open the month and press **Ask my manager to mark them**: choose the days, give a reason and send. They are
+  marked when your reporting person approves.
 - **Leave:** apply, see your balance and the holiday list.
 - **Expense claims:** add receipts (photo or PDF). Fuel and travel amounts the system calculates can't be edited.
 - **Tax declaration:** choose old or new regime and declare investments, so TDS is right.

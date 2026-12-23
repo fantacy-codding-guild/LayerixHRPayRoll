@@ -1,12 +1,24 @@
-import { Company, Req, User } from "./models";
+import { Company, Delegation, Req, User } from "./models";
 import { isManagerOf, teamFilter } from "./scope";
 import type { SessionUser } from "./auth";
-import { holdsRole } from "./permissions";
+import { holdsRole, widest, type Actor, type Perm } from "./permissions";
+import { db } from "./db";
+import { todayIST } from "./dates";
 import { targetOf } from "./org";
 import { actCtx, canActOn } from "./workflow";
+import { managerPerm } from "./approvals";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type A = any;
+
+/** Does this person decide requests? Line managers, unit heads, holders of an approval role, or someone standing in for one. */
+export async function approvesFor(u: SessionUser, actor: Actor) {
+  const over = (p: Perm) => (widest(actor, p) ?? "self") !== "self";
+  if (over("leave.approve") || over("expense.approve") || over("attendance.fill")) return true;
+  await db();
+  const today = todayIST();
+  return !!(await Delegation.exists({ cid: u.cid, toUid: u._id, fromDate: { $lte: today }, toDate: { $gte: today } }));
+}
 
 /** Requests a person can see in their inbox. canAct tells whether the decision buttons apply. */
 export async function inboxFor(u: SessionUser, ty?: string) {
@@ -25,7 +37,7 @@ export async function inboxFor(u: SessionUser, ty?: string) {
     // a group step names a role I hold, or (old-style) the requester is in my team
     const me = [u._id, ...[...new Set(ctx.delegations.map((d) => d.fromUid))]];
     const roles = [...new Set(ctx.actor.grants.map((g) => g.role))];
-    const team = (await User.find({ $or: [teamFilter(u.cid, ctx.actor, "leave.approve"), teamFilter(u.cid, ctx.actor, "expense.approve")] }).select("_id").lean()).map((x: A) => x._id);
+    const team = (await User.find({ $or: [teamFilter(u.cid, ctx.actor, "leave.approve"), teamFilter(u.cid, ctx.actor, "expense.approve"), teamFilter(u.cid, ctx.actor, "attendance.fill")] }).select("_id").lean()).map((x: A) => x._id);
     reqs = await Req.find({
       cid: u.cid, st: "pending", ty: typeF,
       $or: [
@@ -48,6 +60,6 @@ export async function inboxFor(u: SessionUser, ty?: string) {
     const pending = r.steps.filter((s: A) => s.st === "pending");
     if (pending.some((s: A) => s.uid && mine.has(String(s.uid)))) return true;           // named approver of a later step
     if (pending.some((s: A) => s.role && holdsRole(ctx.actor, s.role, targetOf(e)))) return true; // role held at a scope covering the requester
-    return isManagerOf(ctx.actor, e, r.ty === "leave" ? "leave.approve" : "expense.approve"); // their manager or unit head
+    return isManagerOf(ctx.actor, e, managerPerm(r.ty)); // their manager or unit head
   });
 }

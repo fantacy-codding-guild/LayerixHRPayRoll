@@ -1,6 +1,6 @@
 import { ApprovalPolicy, Att, Company, Delegation, Req, User } from "./models";
 import { pushTo } from "./push";
-import { amountOf, DEFAULT_STEPS, matchPolicy, personStepActor, resolveSteps, type Delegation as Deleg, type Policy, type ReqType, type Snap } from "./approvals";
+import { amountOf, DEFAULT_STEPS, managerPerm, matchPolicy, personStepActor, resolveSteps, type Delegation as Deleg, type Policy, type ReqType, type Snap } from "./approvals";
 import { holdsRole, type Actor } from "./permissions";
 import { applyReview, approvedTotal, type Line, type LineDecision } from "./expenses";
 import { loadActor, loadUnits, roleHolders, targetOf } from "./org";
@@ -13,7 +13,7 @@ import { APP_URL, layout, mailOn, sendMail } from "./mail";
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type A = any;
 
-import { HELP_CATS, REIMB_CATS, TYPE_LABEL } from "./consts";
+import { ATT_LABEL, HELP_CATS, REIMB_CATS, TYPE_LABEL } from "./consts";
 import { onApproved } from "./payables";
 export { HELP_CATS, REIMB_CATS, TYPE_LABEL };
 
@@ -105,6 +105,9 @@ export async function createRequest(emp: A, ty: string, raw: A) {
     const sub = str(raw.sub, 120), body = str(raw.body, 2000);
     if (sub.length < 3 || body.length < 5) throw new HttpError(400, "Add a subject and describe your question");
     d = { cat: raw.cat, sub, body };
+  } else if (ty === "att") {
+    const { attRequestData } = await import("./attservice"); // it uses this file; loaded here to avoid an import cycle
+    d = await attRequestData(emp, co, raw);
   } else throw new HttpError(400, "Unknown request type");
 
   const steps = ty === "help" ? [{ r: "hr" }] : await snapshotSteps(emp, ty as ReqType, d);
@@ -160,7 +163,7 @@ export function canActOn(u: A, r: A, emp: A, ctx: ActCtx, escalateDays = 3): { o
   }
   if (step.role) return { ok: holdsRole(ctx.actor, step.role, target) };
   if (step.r === "hr") return { ok: isHr };                 // requests raised before Phase 2
-  if (isManagerOf(ctx.actor, emp, r.ty === "leave" ? "leave.approve" : "expense.approve")) return { ok: true };             // legacy "mgr" step
+  if (isManagerOf(ctx.actor, emp, managerPerm(r.ty))) return { ok: true };             // legacy "mgr" step
   return { ok: isHr && overdue(r, step, escalateDays) };
 }
 export const canAct = (u: A, r: A, emp: A, ctx: ActCtx, escalateDays = 3) => canActOn(u, r, emp, ctx, escalateDays).ok;
@@ -183,6 +186,7 @@ export async function decide(actor: A, r: A, emp: A, decision: "approved" | "rej
   else if (decision === "rejected") st = "rejected";
   else if (!r.steps.slice(i + 1).some((s: A) => s.st === "pending")) {
     if (r.ty === "leave") for (const m of new Set([monthOf(r.d.from), monthOf(r.d.to)])) assertUnlocked(co, m as string);
+    if (r.ty === "att") assertUnlocked(co, r.d.m);
     st = "approved";
   } else set[`steps.${i + 1}.since`] = now;
   set.st = st;
@@ -205,6 +209,7 @@ export async function decide(actor: A, r: A, emp: A, decision: "approved" | "rej
   const out = await Req.findOneAndUpdate({ _id: r._id, st: r.st, [`steps.${i}.st`]: "pending" }, { $set: set, ...(Object.keys(push).length ? { $push: push } : {}) }, { new: true });
   if (!out) throw new HttpError(409, "Someone else has already decided this request. Refresh to see the latest.");
   if (out.st === "approved") await onApproved(out, actor); // final approval: the item now appears in the payables ledger
+  if (out.st === "approved" && out.ty === "att") await (await import("./attservice")).applyAttRequest(out, actor); // marks the days asked for
   void notifyDecision(out, emp);
   if (out.st === "pending") void notifyNext(out, emp);
   return Object.assign(out, { onBehalfOf: can.onBehalfOf });
@@ -236,14 +241,17 @@ export async function notifyNext(r: A, emp: A) {
   } catch (e) { console.error("notifyNext", e); }
 }
 
+/** Where the person who asked sees their request. */
+const myPage = (ty: string) => `/me/${({ help: "helpdesk", leave: "leave", reimb: "reimbursements", exp: "expenses", att: "attendance" } as Record<string, string>)[ty] ?? "loans"}`;
+
 export async function notifyDecision(r: A, emp: A) {
   try {
     const label = r.st === "rejected" ? "was rejected" : r.st === "approved" ? "was approved" : r.st === "closed" ? "was resolved" : "has an update";
-    void pushTo([emp._id], { title: `Your ${TYPE_LABEL[r.ty].toLowerCase()} request ${label}`, body: "Open the app for the details.", link: r.ty === "help" ? "/me/helpdesk" : `/me/${r.ty === "leave" ? "leave" : r.ty === "reimb" ? "reimbursements" : "loans"}` });
+    void pushTo([emp._id], { title: `Your ${TYPE_LABEL[r.ty].toLowerCase()} request ${label}`, body: "Open the app for the details.", link: myPage(r.ty) });
     if (!(await mailOn(emp.cid, "approvals"))) return;
     const last = [...r.steps].reverse().find((s: A) => s.st !== "pending");
     await sendMail(emp.email, `Your ${TYPE_LABEL[r.ty].toLowerCase()} request ${label}`,
-      layout(`Request ${label}`, last?.nt ? `Note: ${last.nt}` : "You can see the details in the portal.", summary(r), { label: "Open portal", path: r.ty === "help" ? "/me/helpdesk" : `/me/${r.ty === "leave" ? "leave" : r.ty === "reimb" ? "reimbursements" : "loans"}` }), { cid: emp.cid });
+      layout(`Request ${label}`, last?.nt ? `Note: ${last.nt}` : "You can see the details in the portal.", summary(r), { label: "Open portal", path: myPage(r.ty) }), { cid: emp.cid });
   } catch (e) { console.error("notifyDecision", e); }
 }
 
@@ -252,6 +260,7 @@ export function summary(r: A): [string, string][] {
   if (r.ty === "leave") return [["Type", d.c], ["From", d.from], ["To", d.to], ["Days", String(d.days)]];
   if (r.ty === "reimb") return [["Category", d.cat], ["Amount", `Rs ${d.amt}`], ["Bill date", d.date], ["Bill no.", d.billNo || "-"]];
   if (r.ty === "loan") return [["Kind", d.kind], ["Amount", `Rs ${d.amt}`], ["Months", String(d.months)], ["EMI", `Rs ${d.emi}`]];
+  if (r.ty === "att") return [["Month", d.m], ["Days", (d.days ?? []).map((x: string) => Number(x.slice(8))).join(", ")], ["Mark as", ATT_LABEL[d.s] ?? d.s], ["Reason", d.why]];
   return [["Topic", d.cat], ["Subject", d.sub]];
 }
 
@@ -267,8 +276,7 @@ export async function attendanceWindowOk(co: A, d: string, role: "self" | "mgr" 
   const back = (Date.parse(today) - Date.parse(d)) / 86400e3;
   if (role === "self" && back > (co.policy?.attDays ?? 2)) throw new HttpError(400, `You can mark attendance up to ${co.policy?.attDays ?? 2} day(s) back. Ask your manager for older days.`);
   if (role === "mgr") {
-    if (d >= today) throw new HttpError(400, "Managers can fill missed days only after the day is over");
-    if (back > (co.policy?.mgrDays ?? 7)) throw new HttpError(400, `Managers can fill days up to ${co.policy?.mgrDays ?? 7} days back. Ask HR for older days.`);
+    if (back > (co.policy?.mgrDays ?? 7)) throw new HttpError(400, `Managers can mark up to ${co.policy?.mgrDays ?? 7} days back. For older days, ask the employee to send an attendance request, or ask HR.`);
   }
 }
 export { fyOf, Att };

@@ -4,9 +4,9 @@ import { Att, Company } from "@/lib/models";
 import { handler, body, ok, HttpError } from "@/lib/api";
 import { requireUser } from "@/lib/auth";
 import { loadActor, targetOf } from "@/lib/org";
-import { can, holdsRole, manages } from "@/lib/permissions";
+import { can } from "@/lib/permissions";
 import { ATT_STATUS, attendanceWindowOk, validTime, weeklyOffOf, isLocked } from "@/lib/workflow";
-import { attMonth, attTarget } from "@/lib/attservice";
+import { askable, attMonth, attRights, attTarget, fillable } from "@/lib/attservice";
 import { isDate, nowTimeIST, todayIST } from "@/lib/dates";
 import { monthZ } from "@/lib/validate";
 import { audit } from "@/lib/audit";
@@ -20,10 +20,12 @@ export const GET = handler(async (req: Request) => {
   const actor = self ? null : await loadActor(u);
   if (actor && !can(actor, "attendance.view", targetOf(t))) throw new HttpError(403, "Not allowed");
   const co = await Company.findById(u.cid);
-  const { att, leaves, missed } = await attMonth(co, t, m);
-  const locked = isLocked(co, m);
+  const { att, leaves, missed, asked } = await attMonth(co, t, m);
+  const locked = isLocked(co, m), rights = actor ? attRights(actor, t) : null;
   return ok({
-    att, leaves, missed, canFill: !!actor && !locked && holdsRole(actor, "hr_admin", targetOf(t)), // canFill: HR for this person
+    // rights: this viewer marks for them as "hr" or "mgr"; fillable: missed days the viewer may mark; askable: missed days
+    // the employee can only get marked by asking; asked: days already waiting for an answer
+    att, leaves, missed, asked, rights, fillable: fillable(rights, co, missed), askable: self ? askable(co, missed, asked) : [], me: String(u._id),
     holidays: (co?.holidays ?? []).filter((h: { br?: string }) => !h.br || h.br === t.branch).map((h: { d: string; n: string }) => ({ d: h.d, n: h.n })),
     weeklyOff: weeklyOffOf(co), today: todayIST(), now: nowTimeIST(), locked,
     policy: { attDays: co?.policy?.attDays ?? 2, mgrDays: co?.policy?.mgrDays ?? 7 },
@@ -39,9 +41,10 @@ const bodyZ = z.object({
 /**
  * Rules:
  *  - Employee: marks today or up to `attDays` back; can't touch a day a manager filled.
- *  - Manager (direct report / department / branch): fills only days the employee left EMPTY, after the day is over,
- *    up to `mgrDays` back, with a reason. A day the employee already submitted can't be changed by the manager.
- *  - HR: can correct any unlocked day, with a reason. Several missed days at once: ./fill
+ *  - Manager (direct report / department / branch): fills days the employee left EMPTY, today and up to `mgrDays` back,
+ *    with a reason, and can change a mark they made themselves. A day the employee submitted can't be changed by them.
+ *  - HR: can correct any unlocked day, with a reason.
+ *  - Several missed days of one person: ./fill. Everyone on one day: ./day. Older days: an attendance request.
  *  - No one can change a month once payroll for it is locked.
  */
 export const POST = handler(async (req: Request) => {
@@ -71,18 +74,19 @@ export const POST = handler(async (req: Request) => {
   const why = (b.why || "").trim();
   if (why.length < 3) throw new HttpError(400, "A reason is required when you mark attendance for someone else");
   if (!b.s || !ATT_STATUS.includes(b.s)) throw new HttpError(400, "Choose a status");
-  const actor = await loadActor(u);
-  if (holdsRole(actor, "hr_admin", targetOf(t))) { // HR for this person's branch or the whole company
+  const rights = attRights(await loadActor(u), t);
+  if (rights === "hr") { // HR for this person's branch or the whole company
     await attendanceWindowOk(co, b.d, "hr");
     if (existing) { existing.s = b.s; existing.tin = tin; existing.tout = tout; existing.by = u._id; existing.bn = u.name; existing.why = why; await existing.save(); }
     else await Att.create({ cid: u.cid, uid: t._id, d: b.d, s: b.s, tin, tout, by: u._id, bn: u.name, why });
     await audit(u, "attendance", "attendance", t._id, `HR set ${t.name} ${b.d} = ${b.s} (${why})`);
     return ok();
   }
-  if (!manages(actor, "attendance.fill", targetOf(t))) throw new HttpError(403, "Not allowed");
+  if (rights !== "mgr") throw new HttpError(403, "Not allowed");
   await attendanceWindowOk(co, b.d, "mgr");
-  if (existing) throw new HttpError(403, "The employee already submitted this day, so it is complete and can't be changed");
-  await Att.create({ cid: u.cid, uid: t._id, d: b.d, s: b.s, tin, tout, by: u._id, bn: u.name, why });
+  if (existing && String(existing.by) !== String(u._id)) throw new HttpError(403, existing.by ? `${existing.bn ?? "Someone else"} already marked this day. Ask them or HR to change it.` : "The employee already submitted this day, so it is complete and can't be changed");
+  if (existing) { existing.s = b.s; existing.tin = tin; existing.tout = tout; existing.why = why; await existing.save(); }
+  else await Att.create({ cid: u.cid, uid: t._id, d: b.d, s: b.s, tin, tout, by: u._id, bn: u.name, why });
   await audit(u, "attendance", "attendance", t._id, `Manager filled ${t.name} ${b.d} = ${b.s} (${why})`);
   return ok();
 });

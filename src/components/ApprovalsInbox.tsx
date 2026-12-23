@@ -6,11 +6,12 @@ import { useApi, useSubmit, type Any } from "./hooks";
 import { Steps, StatusBadge, Thread, describe } from "./RequestPage";
 import ExpenseReview from "./ExpenseReview";
 
-const LABEL: Record<string, string> = { exp: "Expense claim", leave: "Leave", reimb: "Reimbursement", loan: "Loan / advance", help: "Help desk" };
+const LABEL: Record<string, string> = { exp: "Expense claim", leave: "Leave", reimb: "Reimbursement", loan: "Loan / advance", att: "Attendance", help: "Help desk" };
 const age = (d: string) => { const n = Math.floor((Date.now() - new Date(d).getTime()) / 86400e3); return n <= 0 ? "today" : `${n} day${n > 1 ? "s" : ""} ago`; };
 
-export default function ApprovalsInbox({ hr }: { hr: boolean }) {
-  const [ty, setTy] = useState("");
+/** `only`: one type of request, shown inside another page (no title or tabs). `onDecided`: tell that page to reload. */
+export default function ApprovalsInbox({ hr, only, onDecided }: { hr: boolean; only?: string; onDecided?: () => void }) {
+  const [ty, setTy] = useState(only ?? "");
   const { data, err, reload } = useApi<Any>(`/api/approvals${ty ? `?ty=${ty}` : ""}`, []);
   const [sel, setSel] = useState<Set<string>>(new Set());
   const [note, setNote] = useState("");
@@ -19,7 +20,7 @@ export default function ApprovalsInbox({ hr }: { hr: boolean }) {
   const { run, busy } = useSubmit();
 
   const items: Any[] = data?.items ?? [];
-  const tabs = hr ? ["", "exp", "leave", "reimb", "loan", "help"] : ["", "exp", "leave", "reimb", "loan"];
+  const tabs = hr ? ["", "att", "leave", "exp", "reimb", "loan", "help"] : ["", "att", "leave", "exp", "reimb", "loan"];
   const toggle = (id: string) => { const n = new Set(sel); n.has(id) ? n.delete(id) : n.add(id); setSel(n); };
   const actionable = items.filter((i) => i.canAct && i.ty !== "help");
 
@@ -29,17 +30,17 @@ export default function ApprovalsInbox({ hr }: { hr: boolean }) {
       const j = await api<{ results: { ok: boolean; error?: string }[] }>("/api/approvals", "POST", { ids, decision, note });
       const bad = j.results.filter((r) => !r.ok);
       setMsg({ err: bad.length ? `${bad.length} could not be processed: ${bad[0].error}` : "", ok: `${j.results.length - bad.length} request(s) ${decision}.` });
-      setSel(new Set()); setNote(""); reload();
+      setSel(new Set()); setNote(""); reload(); onDecided?.();
     } catch (x) { setMsg({ err: (x as Error).message, ok: "" }); }
   });
 
   return (
     <>
-      <PageHeader title={hr ? "Approvals and help desk" : "Approvals"} subtitle={hr ? "Everything waiting for HR, plus requests your managers have not answered yet." : "Requests from your team that need your decision."} />
+      {!only && <PageHeader title={hr ? "Approvals and help desk" : "Approvals"} subtitle={hr ? "Everything waiting for HR, plus requests your managers have not answered yet." : "Requests from your team that need your decision."} />}
       <Msg err={err || msg.err} ok={msg.ok} />
-      <Card flush>
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3">
-          <div className="flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1">
+      <Card flush title={only ? "Waiting for a decision" : undefined}>
+        <div className={only && !actionable.length ? "hidden" : "flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 px-5 py-3"}>
+          <div className={only ? "hidden" : "flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1"}>
             {tabs.map((t) => (
               <button key={t} onClick={() => { setTy(t); setSel(new Set()); }} className={`rounded-md px-3 py-1.5 text-sm font-medium ${ty === t ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>{t ? LABEL[t] : "All"}</button>
             ))}

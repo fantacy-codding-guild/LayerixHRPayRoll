@@ -2,7 +2,7 @@
 // Loading policies / delegations and saving decisions lives in lib/workflow.ts.
 import { reportingChain, type Link, type OrgUnits, type Person } from "./reporting.ts";
 
-export const REQ_TYPES = ["leave", "reimb", "loan", "exp"] as const; // exp = itemised expense claim (Phase 3)
+export const REQ_TYPES = ["leave", "reimb", "loan", "exp", "att"] as const; // exp = itemised expense claim (Phase 3), att = mark my missed days
 export type ReqType = (typeof REQ_TYPES)[number];
 
 /** Org-chain steps resolve to one person; group steps let any holder of a role (covering the employee) act. */
@@ -30,11 +30,15 @@ export const DEFAULT_STEPS: Record<ReqType, StepKind[]> = {
   reimb: ["line_manager", "hr"],
   loan: ["line_manager", "hr"],
   exp: ["line_manager", "hr"],
+  att: ["line_manager"],
 };
 
-/** What the min / max of a policy is measured in: rupees for money, days for leave. */
-export function amountOf(type: string, d: { amt?: number; days?: number } | undefined): number {
-  return type === "leave" ? Number(d?.days ?? 0) : Number(d?.amt ?? 0);
+/** What a manager needs, over the person, to decide a request of this type. */
+export const managerPerm = (ty: string) => (ty === "leave" ? "leave.approve" : ty === "att" ? "attendance.fill" : "expense.approve") as "leave.approve" | "attendance.fill" | "expense.approve";
+
+/** What the min / max of a policy is measured in: rupees for money, days for leave and attendance. */
+export function amountOf(type: string, d: { amt?: number; days?: number | string[]; n?: number } | undefined): number {
+  return type === "att" ? Number(d?.n ?? 0) : type === "leave" ? Number(d?.days ?? 0) : Number(d?.amt ?? 0);
 }
 
 /**

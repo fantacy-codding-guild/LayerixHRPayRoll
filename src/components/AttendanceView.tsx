@@ -3,6 +3,7 @@ import { useState } from "react";
 import { api } from "@/lib/client";
 import { Badge, Btn, Card, Msg, inputCls } from "./ui";
 import { useApi, useSubmit, type Any } from "./hooks";
+import { StatusBadge, Steps, dayName, describe } from "./RequestPage";
 import { monthName } from "@/lib/fmt";
 import { addMonths } from "@/lib/dates";
 
@@ -11,26 +12,29 @@ const STATUS: Record<string, [string, string]> = {
   CS: ["Client site", "bg-plum-50 text-plum-700 ring-plum-100"], HD: ["Half day", "bg-amber-50 text-amber-800 ring-amber-200"], A: ["Absent", "bg-red-50 text-red-800 ring-red-200"],
 };
 
-const dayLabel = (d: string) => new Date(d + "T00:00:00Z").toLocaleDateString("en-IN", { weekday: "short", day: "numeric", timeZone: "UTC" });
+const days = (n: number) => `${n} working day${n === 1 ? "" : "s"}`;
 
 /**
- * mode "self": employee marks own days. mode "fill": manager or HR fills days for `uid` (reason required); HR can also
- * mark all missed days of a month together. `start` = month to open on, `onSaved` = tell the page around it to reload.
+ * mode "self": employee marks own days, and asks their manager about older ones. mode "fill": manager or HR fills days
+ * for `uid` (reason required), one at a time or all missed ones together. `start` = month to open on, `onSaved` = tell the
+ * page around it to reload.
  */
-export default function AttendanceView({ uid, mode, hr = false, start, onSaved }: { uid?: string; mode: "self" | "fill"; hr?: boolean; start?: string; onSaved?: () => void }) {
+export default function AttendanceView({ uid, mode, start, onSaved }: { uid?: string; mode: "self" | "fill"; start?: string; onSaved?: () => void }) {
   const [m, setM] = useState(() => start || new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 7)); // else this IST month, read once
   const { data, err, reload } = useApi<Any>(`/api/attendance?m=${m}${uid ? `&uid=${uid}` : ""}`);
   const [day, setDay] = useState<string | null>(null);
   const [f, setF] = useState({ s: "P", tin: "", tout: "", why: "" });
-  const [bulk, setBulk] = useState<{ days: string[]; s: string; why: string } | null>(null); // HR: several missed days at once
+  const [bulk, setBulk] = useState<{ days: string[]; s: string; why: string; tin: string; tout: string } | null>(null); // several missed days at once
   const [msg, setMsg] = useState({ err: "", ok: "" });
+  const [sent, setSent] = useState(0); // reloads the list of requests
   const { run, busy } = useSubmit();
 
   const att = new Map<string, Any>((data?.att ?? []).map((a: Any) => [a.d, a]));
   const hol = new Map<string, string>((data?.holidays ?? []).map((h: Any) => [h.d, h.n]));
   const leaves: Any[] = data?.leaves ?? [];
   const today: string = data?.today ?? "";
-  const missed: string[] = data?.missed ?? [];
+  const missed: string[] = data?.missed ?? [], asked: string[] = data?.asked ?? [], self = mode === "self", hr = data?.rights === "hr";
+  const choices: string[] = (self ? data?.askable : data?.fillable) ?? []; // the missed days this person can do something about
   const daysIn = new Date(Number(m.slice(0, 4)), Number(m.slice(5, 7)), 0).getDate();
   const lead = (new Date(m + "-01T00:00:00Z").getUTCDay() + 6) % 7; // week starts Monday
   const dow = (d: string) => new Date(d + "T00:00:00Z").getUTCDay();
@@ -39,8 +43,8 @@ export default function AttendanceView({ uid, mode, hr = false, start, onSaved }
   function editable(d: string) {
     if (!data || data.locked || d > today) return false;
     const a = att.get(d);
-    if (mode === "self" || data.self) return back(d) <= data.policy.attDays && !(a && a.by);
-    return hr ? data.canFill : !a && d < today && back(d) <= data.policy.mgrDays;
+    if (data.self) return back(d) <= data.policy.attDays && !(a && a.by);
+    return hr || (data.rights === "mgr" && back(d) <= data.policy.mgrDays && (!a || a.by === data.me)); // a manager can change only their own marks
   }
 
   const post = (body: Record<string, unknown>, done: string) => run(async () => {
@@ -52,9 +56,17 @@ export default function AttendanceView({ uid, mode, hr = false, start, onSaved }
   const fillMissed = () => bulk && run(async () => {
     setMsg({ err: "", ok: "" });
     try {
-      const r = await api<{ marked: number }>("/api/attendance/fill", "POST", { uid, m, ...bulk });
+      const r = await api<{ marked: number }>("/api/attendance/fill", "POST", { uid, m, days: bulk.days, s: bulk.s, why: bulk.why });
       setMsg({ err: "", ok: `${r.marked} day${r.marked === 1 ? "" : "s"} marked as ${STATUS[bulk.s][0].toLowerCase()}. If payslips for ${monthName(m)} are already prepared, press "Sync attendance" on the Payroll page.` });
       setBulk(null); reload(); onSaved?.();
+    } catch (x) { setMsg({ err: (x as Error).message, ok: "" }); }
+  });
+  const ask = () => bulk && run(async () => {
+    setMsg({ err: "", ok: "" });
+    try {
+      const r = await api<{ to: string }>("/api/requests", "POST", { ty: "att", m, ...bulk });
+      setMsg({ err: "", ok: `Sent to ${r.to}. The days are marked as soon as they approve.` });
+      setBulk(null); reload(); setSent((n) => n + 1);
     } catch (x) { setMsg({ err: (x as Error).message, ok: "" }); }
   });
   const goMonth = (by: number) => { setM(addMonths(m, by)); setDay(null); setBulk(null); };
@@ -94,32 +106,38 @@ export default function AttendanceView({ uid, mode, hr = false, start, onSaved }
           <button onClick={() => goMonth(1)} className="rounded-lg border border-slate-300 px-3 py-1 text-sm hover:bg-slate-50">Next</button>
         </div>}>
         {data?.locked && <p className="border-b border-amber-200 bg-amber-50 px-5 py-2 text-xs text-amber-800">Payroll for this month is locked, so attendance can no longer be changed.</p>}
-        {hr && data?.canFill && missed.length > 0 && !bulk && (
+        {!bulk && !data?.locked && (choices.length > 0 || (!self && missed.length > 0 && data?.rights)) && (
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-amber-200 bg-amber-50 px-5 py-3 text-sm text-amber-900">
-            <span>{missed.length} working day{missed.length === 1 ? "" : "s"} not marked. Each one counts as loss of pay until it is marked or covered by leave.</span>
-            <Btn variant="sec" onClick={() => { setDay(null); setMsg({ err: "", ok: "" }); setBulk({ days: missed, s: "P", why: "" }); }}>Mark missed days</Btn>
+            <span>{self ? `${days(choices.length)} you can no longer mark yourself. Each one counts as loss of pay until it is marked or covered by leave.`
+              : choices.length ? `${days(choices.length)} not marked${choices.length < missed.length ? ` that you can mark (${missed.length} in all)` : ""}. Each one counts as loss of pay until it is marked or covered by leave.`
+              : `${days(missed.length)} not marked, more than ${data.policy.mgrDays} days back. They can send you a request from their Attendance page, or HR can mark them.`}</span>
+            {choices.length > 0 && <Btn variant="sec" onClick={() => { setDay(null); setMsg({ err: "", ok: "" }); setBulk({ days: choices, s: "P", why: "", tin: "", tout: "" }); }}>{self ? "Ask my manager to mark them" : "Mark missed days"}</Btn>}
           </div>
         )}
         {bulk && (
           <div className="border-b border-slate-200 px-5 py-4">
-            <p className="text-sm font-medium text-slate-900">Which days did they work?</p>
-            <p className="mt-0.5 text-xs text-slate-500">Weekly offs, holidays and leave are not listed. Untick a day they were away.</p>
+            <p className="text-sm font-medium text-slate-900">{self ? "Which days did you work?" : "Which days did they work?"}</p>
+            <p className="mt-0.5 text-xs text-slate-500">Weekly offs, holidays and leave are not listed. Untick a day {self ? "you" : "they"} were away{self ? " and apply for leave for it instead" : ""}.</p>
             <div className="mt-3 flex flex-wrap gap-2">
-              {missed.map((d) => (
+              {choices.map((d) => (
                 <label key={d} className={`flex cursor-pointer items-center gap-2 rounded-lg border px-2.5 py-1.5 text-xs ${bulk.days.includes(d) ? "border-brand-500 bg-brand-50 text-brand-700" : "border-slate-300 text-slate-600"}`}>
-                  <input type="checkbox" checked={bulk.days.includes(d)} onChange={(e) => setBulk({ ...bulk, days: e.target.checked ? [...bulk.days, d] : bulk.days.filter((x) => x !== d) })} />{dayLabel(d)}
+                  <input type="checkbox" checked={bulk.days.includes(d)} onChange={(e) => setBulk({ ...bulk, days: e.target.checked ? [...bulk.days, d] : bulk.days.filter((x) => x !== d) })} />{dayName(d)}
                 </label>
               ))}
             </div>
             <div className="mt-4 grid gap-4 sm:grid-cols-4">
-              <label className="block"><span className="mb-1.5 block text-xs font-medium text-slate-600">Mark them as</span>
+              <label className="block"><span className="mb-1.5 block text-xs font-medium text-slate-600">{self ? "I was" : "Mark them as"}</span>
                 <select value={bulk.s} onChange={(e) => setBulk({ ...bulk, s: e.target.value })} className={inputCls}>
-                  {Object.keys(STATUS).map((k) => <option key={k} value={k}>{STATUS[k][0]}</option>)}
+                  {Object.keys(STATUS).filter((k) => !self || k !== "A").map((k) => <option key={k} value={k}>{STATUS[k][0]}</option>)}
                 </select></label>
-              <label className="block sm:col-span-3"><span className="mb-1.5 block text-xs font-medium text-slate-600">Reason *</span><input value={bulk.why} maxLength={200} onChange={(e) => setBulk({ ...bulk, why: e.target.value })} placeholder="e.g. forgot to mark, confirmed by their manager" className={inputCls} /></label>
+              {self && <>
+                <label className="block"><span className="mb-1.5 block text-xs font-medium text-slate-600">Worked from (optional)</span><input type="time" value={bulk.tin} onChange={(e) => setBulk({ ...bulk, tin: e.target.value })} className={inputCls} /></label>
+                <label className="block"><span className="mb-1.5 block text-xs font-medium text-slate-600">Until (optional)</span><input type="time" value={bulk.tout} onChange={(e) => setBulk({ ...bulk, tout: e.target.value })} className={inputCls} /></label>
+              </>}
+              <label className={`block ${self ? "sm:col-span-4" : "sm:col-span-3"}`}><span className="mb-1.5 block text-xs font-medium text-slate-600">Reason *</span><input value={bulk.why} maxLength={200} onChange={(e) => setBulk({ ...bulk, why: e.target.value })} placeholder={self ? "e.g. no network at the site, forgot to check in" : "e.g. forgot to mark, confirmed by their manager"} className={inputCls} /></label>
             </div>
             <div className="mt-4 flex gap-3">
-              <Btn disabled={busy || !bulk.days.length || bulk.why.trim().length < 3} onClick={fillMissed}>{busy ? "Saving..." : `Mark ${bulk.days.length} day${bulk.days.length === 1 ? "" : "s"}`}</Btn>
+              <Btn disabled={busy || !bulk.days.length || bulk.why.trim().length < 3} onClick={self ? ask : fillMissed}>{busy ? "Saving..." : self ? `Send request for ${bulk.days.length} day${bulk.days.length === 1 ? "" : "s"}` : `Mark ${bulk.days.length} day${bulk.days.length === 1 ? "" : "s"}`}</Btn>
               <Btn variant="sec" onClick={() => setBulk(null)}>Cancel</Btn>
             </div>
           </div>
@@ -141,14 +159,15 @@ export default function AttendanceView({ uid, mode, hr = false, start, onSaved }
                 {!a && lv && <span className="mt-1 block rounded bg-indigo-50 px-1 py-0.5 text-[10px] font-medium text-indigo-800 ring-1 ring-inset ring-indigo-200">{lv.c}{lv.st === "pending" ? " (pending)" : ""}</span>}
                 {!a && !lv && h && <span className="mt-1 block truncate rounded bg-slate-100 px-1 py-0.5 text-[10px] text-slate-600">{h}</span>}
                 {!a && !lv && !h && off && <span className="mt-1 block text-[10px] text-slate-400">Week off</span>}
-                {unmarked && <span className="mt-1 block rounded bg-red-50 px-1 py-0.5 text-[10px] font-medium text-red-700 ring-1 ring-inset ring-red-200">Not marked</span>}
+                {unmarked && (asked.includes(d) ? <span className="mt-1 block rounded bg-amber-50 px-1 py-0.5 text-[10px] font-medium text-amber-800 ring-1 ring-inset ring-amber-200">Asked</span>
+                  : <span className="mt-1 block rounded bg-red-50 px-1 py-0.5 text-[10px] font-medium text-red-700 ring-1 ring-inset ring-red-200">Not marked</span>)}
               </button>
             );
           })}
         </div>
         <div className="flex flex-wrap items-center justify-between gap-3 border-t border-slate-100 px-5 py-3 text-xs text-slate-500">
           <span>Present {counts.P} | Home {counts.WFH} | Site {counts.CS} | Half day {counts.HD}</span>
-          <span>* filled by a manager or HR. {mode === "self" ? `You can edit up to ${data?.policy?.attDays ?? 2} day(s) back.` : hr ? "HR can correct any unlocked day." : `You can fill empty days up to ${data?.policy?.mgrDays ?? 7} days back, after the day is over.`}</span>
+          <span>* filled by a manager or HR. {mode === "self" ? `You can edit up to ${data?.policy?.attDays ?? 2} day(s) back.` : hr ? "HR can correct any unlocked day." : data?.rights === "mgr" ? `You can mark empty days, today and up to ${data.policy.mgrDays} days back, and change marks you made.` : ""}</span>
         </div>
       </Card>
 
@@ -169,6 +188,34 @@ export default function AttendanceView({ uid, mode, hr = false, start, onSaved }
           </div>
         </Card>
       )}
+      {self && <MyAttRequests key={sent} onChanged={reload} />}
     </div>
+  );
+}
+
+/** The employee's own attendance requests, with who decides and a way to cancel. */
+function MyAttRequests({ onChanged }: { onChanged: () => void }) {
+  const { data, reload } = useApi<Any>("/api/requests?ty=att");
+  const [err, setErr] = useState("");
+  const { run, busy } = useSubmit();
+  const items: Any[] = data?.items ?? [];
+  if (!items.length) return null;
+  const cancel = (id: string) => run(async () => { try { setErr(""); await api(`/api/requests/${id}/cancel`, "POST"); reload(); onChanged(); } catch (x) { setErr((x as Error).message); } });
+  return (
+    <Card flush title="My attendance requests">
+      <Msg err={err} />
+      {items.map((r) => {
+        const d = describe(r);
+        return (
+          <div key={r._id} className="border-b border-slate-100 px-5 py-4 last:border-0">
+            <div className="flex items-start justify-between gap-3">
+              <div><p className="text-sm font-medium text-slate-900">{d.title}</p>{d.lines.map((l, i) => <p key={i} className="text-xs text-slate-500">{l}</p>)}</div>
+              <div className="flex shrink-0 items-center gap-2"><StatusBadge r={r} />{r.st === "pending" && <button disabled={busy} onClick={() => cancel(r._id)} className="text-xs font-medium text-red-600 hover:text-red-700">Cancel</button>}</div>
+            </div>
+            <Steps r={r} />
+          </div>
+        );
+      })}
+    </Card>
   );
 }
