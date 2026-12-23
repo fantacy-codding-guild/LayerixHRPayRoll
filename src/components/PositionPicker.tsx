@@ -6,7 +6,7 @@ import { POSITIONS, positionInfo, type Position, type PositionKind } from "@/lib
 import { Btn, Check, inputCls } from "./ui";
 
 export type Options = {
-  branches: { id: string; name: string; isMain: boolean; head: { id: string; name: string } | null }[];
+  branches: { id: string; name: string; isMain: boolean; state?: string; head: { id: string; name: string } | null }[];
   departments: { id: string; name: string; branchId: string | null; head: { id: string; name: string } | null }[];
   teams: { id: string; name: string; deptId: string; head: { id: string; name: string } | null }[];
   people: { id: string; name: string; eid: string; note: string }[];

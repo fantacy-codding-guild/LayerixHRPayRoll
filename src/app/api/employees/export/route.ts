@@ -27,7 +27,7 @@ export const GET = handler(async (req: Request) => {
   for (const e of list) { const p = positionInfo(position(e).kind); kinds.set(String(e._id), p.office ? "" : p.label); } // office roles can't be imported, so they stay empty
   const GENDER: Record<string, string> = { m: "Male", f: "Female", o: "Other" };
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const cell = (e: any, k: string) => (k === "pf" ? yn(e.pf) : k === "esic" ? (e.esic ? "Yes" : "No") : k === "mgr" ? ref.get(String(e.mgr)) : k === "team" ? teams.get(String(e.teamId)) : k === "posn" ? kinds.get(String(e._id)) : k === "gender" ? GENDER[e.gender] : e[k]);
+  const cell = (e: any, k: string) => (k === "gross" ? (e.basic || 0) + (e.hra || 0) + (e.ta || 0) + (e.sp || 0) || undefined : k === "pf" ? yn(e.pf) : k === "esic" ? (e.esic ? "Yes" : "No") : k === "mgr" ? ref.get(String(e.mgr)) : k === "team" ? teams.get(String(e.teamId)) : k === "posn" ? kinds.get(String(e._id)) : k === "gender" ? GENDER[e.gender] : e[k]);
   const rows = list.map((e) => [...EMP_FIELDS.map((f) => cell(e, f.key)), e.exited ? "Left" : e.active ? "Active" : "Invited", e.lwd]);
   return tableResponse("Employees", HEAD, rows, format);
 });

@@ -145,6 +145,9 @@ export const settingsZ = z.object({
     invite: z.boolean(), published: z.boolean(), approvals: z.boolean(), escalateDays: z.coerce.number().int().min(1).max(30) }),
   policy: z.object({ claimDays: z.coerce.number().int().min(1).max(365), billAbove: z.coerce.number().min(0), loanMultiple: z.coerce.number().min(0).max(24),
     loanMonths: z.coerce.number().int().min(1).max(60), attDays: z.coerce.number().int().min(0).max(30), mgrDays: z.coerce.number().int().min(0).max(31) }),
+  wageRule: z.enum(["basic", "code"]), ctcGrat: z.boolean(), ctcBonus: z.boolean(), ctcIns: z.coerce.number().int().min(0).max(100000),
+  salSplit: z.object({ basic: z.coerce.number().min(1).max(100), hra: z.coerce.number().min(0).max(100), ta: z.coerce.number().min(0).max(100) })
+    .refine((s) => s.basic + (s.basic * s.hra) / 100 + s.ta <= 100.001, "Basic, HRA and travel add up to more than the gross"),
   autoSync: z.boolean(), tdsAuto: z.boolean(), ptAuto: z.boolean(), lwfAuto: z.boolean(), epfo: z.boolean(), finFlow: z.boolean(),
   bonusPct: z.coerce.number().min(8.33).max(20), minWage: z.coerce.number().int().min(0).max(1000000),
 }).partial();

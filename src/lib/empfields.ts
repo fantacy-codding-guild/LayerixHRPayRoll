@@ -26,17 +26,18 @@ export const EMP_FIELDS: EmpField[] = [
   { key: "bank", label: "Bank Name", aliases: ["bank"] },
   { key: "acc", label: "Account Number", aliases: ["bank account", "account no", "bank account number", "a/c no"], text: true, hint: "9 to 18 digits" },
   { key: "ifsc", label: "IFSC", aliases: ["ifsc code"], text: true },
-  { key: "basic", label: "Basic", aliases: ["basic salary", "basic pay"], hint: "Monthly, in rupees" },
-  { key: "hra", label: "HRA", aliases: ["house rent allowance"], hint: "Monthly, in rupees" },
-  { key: "ta", label: "Travel Allowance", aliases: ["ta", "travel", "conveyance"], hint: "Monthly, in rupees" },
-  { key: "sp", label: "Special Allowance", aliases: ["sp", "special"], hint: "Monthly, in rupees" },
+  { key: "gross", label: "Monthly Gross", aliases: ["gross", "gross salary", "salary scale", "monthly salary", "monthly gross salary"], hint: "In rupees, before deductions (not the take-home). Fill only this and leave the next four empty: they are worked out with the company's percentages" },
+  { key: "basic", label: "Basic", aliases: ["basic salary", "basic pay"], hint: "Only if this person's split is different: monthly, in rupees" },
+  { key: "hra", label: "HRA", aliases: ["house rent allowance"], hint: "Only if this person's split is different" },
+  { key: "ta", label: "Travel Allowance", aliases: ["ta", "travel", "conveyance", "conveyance allowance"], hint: "Only if this person's split is different" },
+  { key: "sp", label: "Special Allowance", aliases: ["sp", "special"], hint: "Only if this person's split is different" },
   { key: "pf", label: "PF Applicable", aliases: ["pf"], hint: "Yes or No" },
-  { key: "esic", label: "ESIC Applicable", aliases: ["esic", "esi"], hint: "Yes or No" },
+  { key: "esic", label: "ESIC Applicable", aliases: ["esic", "esi"], hint: "Yes or No. Empty for a new person = Yes when their pay is within the ESIC limit" },
 ];
 
 export const EMP_SAMPLE: Record<string, string> = {
   name: "Asha Rao", email: "asha@layerixnetworks.com", eid: "LX001", desig: "Network Engineer", posn: "Employee", dept: "Engineering", branch: "Bengaluru HQ", team: "Field team A", mgr: "LX002",
   loc: "Bengaluru", doj: "01/06/2024", dob: "15/08/1995", gender: "Female", phone: "9876543210", pan: "ABCDE1234F", aadhaar4: "1234", uan: "100123456789",
-  pfNo: "", esicNo: "", bank: "HDFC Bank", acc: "50100123456789", ifsc: "HDFC0001234", basic: "20000", hra: "8000", ta: "2000", sp: "10000",
+  pfNo: "", esicNo: "", bank: "HDFC Bank", acc: "50100123456789", ifsc: "HDFC0001234", gross: "40000", basic: "", hra: "", ta: "", sp: "",
   pf: "Yes", esic: "No",
 };

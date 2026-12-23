@@ -24,6 +24,9 @@ const companySchema = new Schema(
     pfDay: { type: Number, default: 15 },    // PF due on this day of NEXT month
     pfCeiling: { type: Boolean, default: true }, // PF wages capped at the statutory ceiling (lib/statrates.ts: Rs 15,000; Rs 25,000 from 17 Sep 2026)
     pfSp: { type: Boolean, default: false },     // special allowance counts as PF / gratuity wages (CA-CONFIRM)
+    wageRule: { type: String, enum: ["basic", "code"], default: "basic" }, // PF and ESIC on: Basic / gross (the approved salary sheet) or labour-code wages (payroll.ts WageRule)
+    salSplit: { basic: Number, hra: Number, ta: Number }, // how a monthly gross is split, in % (lib/salary.ts; empty = the approved sheet: 40 / 40 of Basic / 22, special the rest)
+    ctcGrat: { type: Boolean, default: false }, ctcBonus: { type: Boolean, default: false }, ctcIns: { type: Number, default: 0 }, // shown in the salary breakup's CTC: gratuity, annual bonus, insurance (Rs a month)
     adminPct: { type: Number, default: 1 },      // admin charges = this % of basic salary
     epfo: { type: Boolean, default: false },     // EPFO charges: admin 0.50% + EDLI 0.50% of PF wages (instead of adminPct)
     mfaRequired: Boolean, // Phase 9: HR, Finance, the owner and holders of sensitive permissions must use two-step login (launch gate 5)
@@ -142,7 +145,7 @@ const slipSchema = new Schema(
     arr: [new Schema({ rev: Schema.Types.ObjectId, from: String, to: String, a: Number }, { _id: false })], // salary-revision arrears paid on this slip
     fnf: Schema.Types.ObjectId, // the full and final settlement this slip carries
     finSt: String, finRef: Schema.Types.ObjectId, // Phase 6: submitted | confirmed (by Finance); the PaySub it belongs to (finSub below is an older, unused flag)
-    ps: String, pe: String, pn: Number, pof: Number, pfW: Number, // pay period start / end, number n of `pof` in the month; PF wages used
+    ps: String, pe: String, pn: Number, pof: Number, pfW: Number, esiW: Number, // pay period start / end, number n of `pof` in the month; PF and ESIC wages used
     adj: [new Schema({ n: String, t: String, a: Number, src: String }, { _id: false })], // arrears and F&F lines (kept through a sync)
     ptManual: Boolean, ptState: String, ptNote: String, ptWarn: String, // PT typed in by HR (not recalculated) / state it was worked out for / how / what to check
     finSub: Boolean, finAt: Date, finBy: String, // finSub = submitted to finance for payout

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { db } from "@/lib/db";
-import { User } from "@/lib/models";
+import { Company, User } from "@/lib/models";
 import { handler, body, ok } from "@/lib/api";
 import { requireHr, requireHrAdmin, type SessionUser } from "@/lib/auth";
 import { cleanEmp } from "@/lib/import";
@@ -13,6 +13,8 @@ import { audit } from "@/lib/audit";
 import { changesPay, OWN_PAY_MSG } from "@/lib/ownpay";
 import { notePayEdit } from "@/lib/revision";
 import { employeeTemplate } from "@/lib/emptemplate";
+import { esiDue, fillFromGross, payRules, RULE_FIELDS } from "@/lib/salary";
+import { monthOf, todayIST } from "@/lib/dates";
 
 const bodyZ = z.object({
   dryRun: z.boolean().default(false),
@@ -28,10 +30,11 @@ const bodyZ = z.object({
 type A = any;
 type Res = { row: number; status: "created" | "updated" | "skipped" | "error"; msg?: string };
 
-// The Excel template (all columns, text-formatted number columns, a "How to fill" sheet).
+// The Excel template (all columns, text-formatted number columns, a salary calculator, a "How to fill" sheet).
 export const GET = handler(async () => {
-  await requireHr();
-  return new Response(new Uint8Array(await employeeTemplate()), {
+  const u = await requireHr();
+  await db();
+  return new Response(new Uint8Array(await employeeTemplate(payRules(await Company.findById(u.cid).select(RULE_FIELDS).lean()))), {
     headers: {
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       "Content-Disposition": 'attachment; filename="layerix-employees-template.xlsx"',
@@ -101,6 +104,7 @@ export const POST = handler(async (req: Request) => {
   const refs = new Set(people.map(low));
   for (const p of parsed) if (p.data) { refs.add(low(p.data.email)); if (p.data.eid) refs.add(low(p.data.eid)); }
   if (parsed.some((p) => p.data?.mgr)) for (const x of await User.find({ cid: u.cid, exited: { $ne: true }, deletedAt: { $exists: false } }).select("email eid").lean() as A[]) { refs.add(low(x.email)); if (x.eid) refs.add(low(x.eid)); }
+  const rules = payRules(await Company.findById(u.cid).select(RULE_FIELDS).lean());
   const heads = new Map<string, number>(); // unit -> the row that already named its head
 
   const position = parsed.some((p) => p.data?.posn) ? await positionReader(u.cid) : null;
@@ -139,6 +143,10 @@ export const POST = handler(async (req: Request) => {
       const cur = position(ex);
       if (positionInfo(cur.kind).office) { out.push({ row: p.row, status: "error", msg: `${ex.name} has the ${positionInfo(cur.kind).label} role: change it on their page, not from a file` }); continue; }
     }
+    // a Monthly Gross becomes Basic, HRA, travel and special before anything looks at the pay
+    const bad = fillFromGross(p.data, rules, ex ? { basic: ex.basic, hra: ex.hra, ta: ex.ta, sp: ex.sp } : undefined);
+    if (bad) { out.push({ row: p.row, status: "error", msg: bad }); continue; }
+    if (!ex && p.data.esic === undefined) p.data.esic = esiDue(p.data, rules, monthOf(todayIST()));
     if (ex && String(ex._id) === String(u._id) && changesPay(ex.toJSON(), p.data)) { out.push({ row: p.row, status: "error", msg: `this is your own row. ${OWN_PAY_MSG}` }); continue; }
     if (eid) eidOwner.set(eid, email);
     if (ex) {

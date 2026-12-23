@@ -1,5 +1,5 @@
 import { Att, Branch, FnF, Payslip, Req, SalaryRev } from "./models";
-import { compute, daysInMonth, emiForMonth, monthSummary, nextMonthDate, type Ex } from "./payroll";
+import { compute, coOpts, daysInMonth, emiForMonth, monthSummary, nextMonthDate, type Ex } from "./payroll";
 import { suggestTds, monthsLeft } from "./tds";
 import { fyOf, fyStartMonth, todayIST } from "./dates";
 import { holidayDates, weeklyOffOf, leaveTypesOf } from "./workflow";
@@ -96,7 +96,7 @@ const esiCont = (emp: A, m: string, ctx: Ctx) => {
 
 /** Compute options that come from the company and the month (EPFO charges, ESIC continuation, LWF). */
 export function calcOpts(emp: A, co: A, m: string, ctx: Ctx) {
-  return { m, ceiling: co.pfCeiling, spWage: !!co.pfSp, adminPct: co.adminPct ?? 1, epfo: !!co.epfo, esiCont: esiCont(emp, m, ctx) };
+  return { ...coOpts(co), m, esiCont: esiCont(emp, m, ctx) };
 }
 
 /** Automatic LWF for this month's gross, or null when LWF is entered by hand. */

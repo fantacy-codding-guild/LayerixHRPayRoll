@@ -4,6 +4,7 @@ import { api } from "@/lib/client";
 import { inr } from "@/lib/fmt";
 import { Badge, Btn, Card, Input, Msg } from "./ui";
 import { useApi, useSubmit, type Any } from "./hooks";
+import { splitGross } from "@/lib/salary";
 
 // Salary history and backdated revisions with arrears. Hidden for people who can't see this salary.
 const sum = (x: Any) => (x?.basic || 0) + (x?.hra || 0) + (x?.ta || 0) + (x?.sp || 0);
@@ -11,6 +12,7 @@ const month = () => new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 7
 
 export default function SalaryRevisions({ uid }: { uid: string }) {
   const { data, err, reload } = useApi<Any>(`/api/employees/${uid}/revisions`, [uid]);
+  const { data: meta } = useApi<Any>("/api/meta");
   const [f, setF] = useState<Any | null>(null);
   const [msg, setMsg] = useState({ err: "", ok: "" });
   const { run, busy } = useSubmit();
@@ -35,7 +37,10 @@ export default function SalaryRevisions({ uid }: { uid: string }) {
           <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-6">
             <Input label="From month" type="month" value={f.eff} onChange={(e) => setF({ ...f, eff: e.target.value })} />
             {(["basic", "hra", "ta", "sp"] as const).map((k) => <Input key={k} label={{ basic: "Basic", hra: "HRA", ta: "Travel", sp: "Special" }[k]} type="number" min={0} value={f[k]} onChange={(e) => setF({ ...f, [k]: e.target.value })} />)}
-            <div className="flex items-end text-sm text-slate-600">New gross <b className="ml-1 text-slate-900">{inr(sum({ basic: +f.basic, hra: +f.hra, ta: +f.ta, sp: +f.sp }))}</b></div>
+            {meta?.pay
+              ? <Input label="New gross" type="number" min={0} max={10000000} value={sum({ basic: +f.basic, hra: +f.hra, ta: +f.ta, sp: +f.sp }) || ""} hint="Typing here splits it"
+                onChange={(e) => { const p = splitGross(Number(e.target.value), meta.pay.split); setF({ ...f, basic: String(p.basic), hra: String(p.hra), ta: String(p.ta), sp: String(p.sp) }); }} />
+              : <div className="flex items-end text-sm text-slate-600">New gross <b className="ml-1 text-slate-900">{inr(sum({ basic: +f.basic, hra: +f.hra, ta: +f.ta, sp: +f.sp }))}</b></div>}
           </div>
           <Input label="Reason (on the record)" value={f.why} onChange={(e) => setF({ ...f, why: e.target.value })} placeholder="Annual increment" maxLength={200} />
           <p className="mt-2 text-xs text-slate-500">Starting in a past month? Draft payslips are recalculated; published or locked months get the difference as arrears on the next payslip.</p>

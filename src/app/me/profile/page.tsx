@@ -1,8 +1,10 @@
 "use client";
 import { ReactNode, useState } from "react";
-import { Avatar, Badge, Card, Msg, PageHeader } from "@/components/ui";
+import { Avatar, Badge, Card, Msg, PageHeader, btnCls } from "@/components/ui";
 import { fmtDate, inr } from "@/lib/fmt";
 import { useMe } from "@/lib/useMe";
+import { SalaryTable, thisMonth } from "@/components/Salary";
+import { breakup, exLines } from "@/lib/salary";
 
 function Row({ k, v }: { k: string; v?: ReactNode }) {
   return (
@@ -53,11 +55,11 @@ export default function Profile() {
         <Card title="Bank account"><dl>
           <Row k="Bank" v={u.bank} /><Row k="Account number" v={<Masked v={u.acc} />} /><Row k="IFSC" v={u.ifsc} />
         </dl></Card>
-        <Card title="Monthly salary structure"><dl>
-          <Row k="Basic" v={inr(u.basic)} /><Row k="House rent allowance" v={inr(u.hra)} /><Row k="Travel allowance" v={inr(u.ta)} /><Row k="Special allowance" v={inr(u.sp)} />
-          <Row k="Gross" v={inr(gross)} />
-          <Row k="PF" v={u.pf === false ? "Not applicable" : "Applicable"} /><Row k="ESIC" v={u.esic ? "Applicable" : "Not applicable"} />
-        </dl></Card>
+        <Card title="Salary breakup" subtitle="For a full month, before income tax (TDS). Your payslips show what was paid."
+          right={gross > 0 ? <a href={`/api/employees/${u._id}/breakup`} className={btnCls("sec", "shrink-0 !py-1.5")}>PDF</a> : undefined}>
+          {d.pay && gross > 0 ? <SalaryTable b={breakup(u, d.pay, { m: thisMonth(), state: d.state, gender: u.gender, ex: exLines(u.extras, d.comps) })} r={d.pay} />
+            : <dl><Row k="Gross" v={gross ? inr(gross) : ""} /></dl>}
+        </Card>
       </div>
     </>
   );

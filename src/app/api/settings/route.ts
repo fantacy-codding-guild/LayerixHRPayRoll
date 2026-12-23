@@ -6,7 +6,7 @@ import { requireHrAdmin } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { claimInSalaryMsg, claimLikeEarnings } from "@/lib/separation";
 
-const KEYS = "branches departments weeklyOff holidays leaveTypes components mail policy autoSync tdsAuto ptAuto lwfAuto epfo finFlow bonusPct minWage lockedMonths lastBackup";
+const KEYS = "branches departments weeklyOff holidays leaveTypes components mail policy autoSync tdsAuto ptAuto lwfAuto epfo finFlow bonusPct minWage lockedMonths lastBackup salSplit wageRule ctcGrat ctcBonus ctcIns pfCeiling pfSp adminPct";
 
 export const GET = handler(async () => {
   const u = await requireHrAdmin();

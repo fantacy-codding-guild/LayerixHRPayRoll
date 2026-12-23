@@ -13,17 +13,31 @@ export type CalcIn = {
   spWage?: boolean;    // the company counts special allowance as PF wages (company.pfSp)
   pfUsed?: number;     // pay periods: PF wages already counted earlier this month (the wage ceiling is per month)
   esiMonthGross?: number; // pay periods: the month's gross, for the ESIC eligibility limit
+  wageRule?: WageRule;
 };
+/**
+ * What PF and ESIC are worked on (company.wageRule).
+ * basic: Layerix's auditor-approved salary sheet: PF on Basic, ESIC on the gross.
+ * code: the Code on Social Security, s.2(88) (in force since 21 Nov 2025): both on "wages", which are at least half of the pay.
+ * CA-CONFIRM: the sheet's Basic is 40% of the gross, so the Code would give a higher PF. The auditor must say which applies.
+ */
+export type WageRule = "basic" | "code";
+
+/** The payroll rules of a company, as compute() takes them. */
+export const coOpts = (co: { pfCeiling?: boolean; pfSp?: boolean; adminPct?: number; epfo?: boolean; wageRule?: string }) => ({
+  ceiling: co.pfCeiling !== false, spWage: !!co.pfSp, adminPct: co.adminPct ?? 1, epfo: !!co.epfo, wageRule: (co.wageRule === "code" ? "code" : "basic") as WageRule,
+});
 
 /**
  * Indian payroll maths (whole rupees).
  * - Payable days = working days - LOP (casual/medical leave are paid)
  * - PF: employee 12% of PF wages, capped at the wage ceiling if company.pfCeiling (Rs 15,000; Rs 25,000 from 17 Sep 2026);
- *   employer 12% (EPF 3.67% + EPS 8.33%). PF wages: basic before the Code on Social Security; from Dec 2025 at least half
- *   of basic + HRA + travel + special (statrates.codeWages)
+ *   employer 12% (EPF 3.67% + EPS 8.33%). PF wages: basic; or, with the labour-code rule (WageRule), at least half of
+ *   basic + HRA + travel + special from Dec 2025 (statrates.codeWages)
  * - Admin charges = adminPct % (default 1%) of earned basic; or, with EPFO charges on, admin 0.50% + EDLI 0.50% of PF wages
  * - ESIC (only if flagged and gross <= Rs 21,000, or covered at the start of the contribution period): employee 0.75%,
- *   employer 3.25%, rounded up. Rates come from lib/statrates.ts by month.
+ *   employer 3.25%, rounded up. Rates come from lib/statrates.ts by month. With the labour-code rule the limit and the
+ *   contributions are on wages (at least half of the gross) instead of the gross.
  * - LWF employee share is deducted, employer share is in CTC; overtime is 2x the ordinary rate (gross / 26 / 8)
  * - Custom components (bonus, arrears, other deductions) are added to gross / deducted as entered (not pro-rated)
  */
@@ -40,19 +54,23 @@ export function compute(s: Struct, o: CalcIn) {
   // overtime: on the full monthly rate, not pro-rated
   const otAmt = o.otHrs ? overtimePay((s.basic || 0) + (s.hra || 0) + (s.ta || 0) + (s.sp || 0), o.otHrs) : 0;
   const gross = basic + hra + ta + sp + exE + otAmt;
-  const wages = codeWages({ basic, hra, ta, sp }, m, o.spWage); // on the earned (pro-rated) amounts
+  const code = o.wageRule === "code"; // both on the earned (pro-rated) amounts
+  const wages = code ? codeWages({ basic, hra, ta, sp }, m, o.spWage) : basic + (o.spWage ? sp : 0);
   const pfWage = s.pf === false ? 0 : o.ceiling ? Math.max(0, Math.min(wages, pr.wageCeiling - (o.pfUsed || 0))) : wages;
   const pfE = Math.round((pfWage * pr.pf) / 100);
   const pfR = pfE;
   const adm = o.epfo ? Math.round((pfWage * pr.admin) / 100) : Math.round((basic * (o.adminPct ?? 1)) / 100);
   const edli = o.epfo ? Math.round((Math.min(pfWage, pr.edliCeiling) * pr.edli) / 100) : 0;
-  const esiOn = !!s.esic && gross > 0 && ((o.esiMonthGross ?? gross) <= er.ceiling || !!o.esiCont);
-  const esiE = esiOn ? Math.ceil((gross * er.emp) / 100) : 0;
-  const esiR = esiOn ? Math.ceil((gross * er.er) / 100) : 0;
+  const esiPay = code ? codeWages({ basic, hra, ta: ta + exE + otAmt, sp }, m, o.spWage) : gross;
+  const esiMonth = o.esiMonthGross === undefined ? esiPay : code ? codeWages(s, m, o.spWage) : o.esiMonthGross;
+  const esiOn = !!s.esic && gross > 0 && (esiMonth <= er.ceiling || !!o.esiCont);
+  const esiW = esiOn ? esiPay : 0;
+  const esiE = Math.ceil((esiW * er.emp) / 100);
+  const esiR = Math.ceil((esiW * er.er) / 100);
   const adv = o.adv || 0, ptax = o.ptax || 0, emi = o.emi || 0, tds = o.tds || 0, lwfE = o.lwfE || 0, lwfR = o.lwfR || 0;
   const net = gross - pfE - esiE - ptax - lwfE - adv - emi - tds - exD;
   const ctc = gross + pfR + esiR + adm + edli + lwfR;
-  return { pd, basic, hra, ta, sp, gross, pfW: pfWage, pfE, esiE, pfR, esiR, adm, edli, lwfE, lwfR, otHrs: o.otHrs || 0, otAmt, net, ctc, exE, exD };
+  return { pd, basic, hra, ta, sp, gross, pfW: pfWage, esiW, pfE, esiE, pfR, esiR, adm, edli, lwfE, lwfR, otHrs: o.otHrs || 0, otAmt, net, ctc, exE, exD };
 }
 
 export const daysInMonth = (m: string) => {

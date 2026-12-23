@@ -174,7 +174,7 @@ export async function slipPdf(s: R, e: R, c: R, ytd: R, logoBytes?: Uint8Array |
   // ---- employer side + payment status ----
   rect(y, RH);
   text(L + 4, y - 9.8,
-    `Employer contribution (not deducted from you):  PF ${amt(s.pfR)}  |  ESIC ${amt(s.esiR)}  |  Admin ${amt(s.adm)}${s.edli ? `  |  EDLI ${amt(s.edli)}` : ""}${s.lwfR ? `  |  LWF ${amt(s.lwfR)}` : ""}  |  Monthly CTC ${amt(s.ctc)}`,
+    `Employer contribution (not deducted from you):  PF ${amt(s.pfR)}  |  ESIC ${amt(s.esiR)}  |  Admin ${amt(s.adm)}${s.edli ? `  |  EDLI ${amt(s.edli)}` : ""}${s.lwfR ? `  |  LWF ${amt(s.lwfR)}` : ""}  |  ${c.ctcGrat || c.ctcBonus || c.ctcIns ? "Cost this month" : "Monthly CTC"} ${amt(s.ctc)}`,
     false, 7, W - 8, grey);
   y -= RH;
   rect(y, RH);

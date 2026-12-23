@@ -7,6 +7,8 @@ import { Avatar, Badge, Btn, Card, Check, Input, Msg, PageHeader, btnCls, inputC
 import { useApi, useSubmit, type Any } from "./hooks";
 import { fmtDate, inr } from "@/lib/fmt";
 import { PositionPicker, QuickUnit, deptLabel, type Options } from "./PositionPicker";
+import { SalaryFill, SalaryTable, thisMonth } from "./Salary";
+import { breakup, esiDue, exLines, grossFor, splitGross, type Parts, type PayRules } from "@/lib/salary";
 import { ACCOUNT_ROLE, positionInfo, same, type Position } from "@/lib/positionkinds";
 
 const blank = {
@@ -97,6 +99,7 @@ export default function EmployeeForm({ id, account, base = "/hr/employees" }: { 
   );
   const gross = ["basic", "hra", "ta", "sp"].reduce((s, k) => s + (Number(f[k as keyof F]) || 0), 0);
   const comps: Any[] = m?.components ?? [];
+  const rules: PayRules | undefined = m?.pay;
   const info = positionInfo(pos.kind);
   const loginOnly = !id && !account && info.loginOnly && !payroll;
   const branch = o?.branches.find((b) => b.name === f.branch);
@@ -128,6 +131,13 @@ export default function EmployeeForm({ id, account, base = "/hr/employees" }: { 
     /* eslint-enable react-hooks/set-state-in-effect */
   // eslint-disable-next-line react-hooks/exhaustive-deps -- only when the lists or the new unit change
   }, [o, late]);
+  // the salary: what the amounts above come to
+  const num = (k: "basic" | "hra" | "ta" | "sp") => Number(f[k]) || 0;
+  const pay = { basic: num("basic"), hra: num("hra"), ta: num("ta"), sp: num("sp") };
+  const payOpts = { m: thisMonth(), state: branch?.state, gender: f.gender, ex: exLines(Object.entries(extras).map(([k, a]) => ({ k, a: Number(a) })), comps) };
+  const fill = (p: Parts, esic: boolean) => setF((x) => ({ ...x, basic: String(p.basic), hra: String(p.hra), ta: String(p.ta), sp: String(p.sp), esic }));
+  const refill = (gross: number) => { const p = splitGross(gross, rules!.split); fill(p, esiDue(p, rules!, payOpts.m)); };
+  const onlyBasic = !!rules && rules.split.basic < 100 && pay.basic > 0 && !pay.hra && !pay.ta && !pay.sp;
   // who they report to when nobody is picked: the nearest head above them
   const me = id ?? account ?? "";
   const above = [teams.find((x) => x.id === f.teamId)?.head, dept?.head, branch?.head, o?.branches.find((b) => b.isMain)?.head].find((h) => h && h.id !== me);
@@ -262,13 +272,24 @@ export default function EmployeeForm({ id, account, base = "/hr/employees" }: { 
           </div>
         </Card>}
 
-        <Card title="Monthly salary structure" subtitle="Amounts in rupees. Changes apply to draft payslips; published payslips never change.">
+        <Card title="Monthly salary structure" subtitle="Amounts in rupees. Changes apply to draft payslips; published payslips never change."
+          right={id && rules && gross > 0 ? <a href={`/api/employees/${id}/breakup`} className={btnCls("sec", "shrink-0 !py-1.5")}>Salary breakup (PDF)</a> : undefined}>
+          {rules && can.edit && !can.self && <SalaryFill r={rules} pf={f.pf} state={payOpts.state} gender={f.gender} ex={payOpts.ex} onFill={fill} />}
           <div className="grid gap-4 sm:grid-cols-4">
             {t("basic", "Basic", { type: "number", min: 0 })}
             {t("hra", "House rent allowance", { type: "number", min: 0 })}
             {t("ta", "Travel allowance", { type: "number", min: 0 })}
             {t("sp", "Special allowance", { type: "number", min: 0 })}
           </div>
+          {onlyBasic && can.edit && !can.self && (
+            <div className="mt-4 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-slate-700">
+              <p>All of the pay is in Basic, so PF is worked on the full {inr(pay.basic)}. Is {inr(pay.basic)} the whole salary?</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                <Btn type="button" variant="sec" className="!py-1.5" onClick={() => refill(pay.basic)}>It&apos;s the gross: split it</Btn>
+                <Btn type="button" variant="sec" className="!py-1.5" onClick={() => refill(grossFor("net", pay.basic, rules!, { ...payOpts, pf: f.pf }))}>It&apos;s the take-home: work out the gross</Btn>
+              </div>
+            </div>
+          )}
           {comps.length > 0 && (
             <div className="mt-4 border-t border-slate-100 pt-4">
               <p className="mb-2 text-xs font-semibold uppercase tracking-wider text-slate-500">Custom components (monthly)</p>
@@ -280,12 +301,19 @@ export default function EmployeeForm({ id, account, base = "/hr/employees" }: { 
           <div className="mt-5 flex flex-wrap items-center justify-between gap-4 rounded-lg bg-slate-50 px-4 py-3">
             <div className="flex gap-6">
               <Check label="PF applicable" checked={f.pf} onChange={(e) => setF({ ...f, pf: e.target.checked })} />
-              <Check label="ESIC applicable (gross up to Rs 21,000)" checked={f.esic} onChange={(e) => setF({ ...f, esic: e.target.checked })} />
+              <Check label={rules?.wageRule === "code" ? "ESIC applicable (wages up to Rs 21,000)" : "ESIC applicable (gross up to Rs 21,000)"} checked={f.esic} onChange={(e) => setF({ ...f, esic: e.target.checked })} />
             </div>
             <div className="w-64"><Sel label="Paid" value={f.payFreq} onChange={(v) => setF({ ...f, payFreq: v })} empty="Monthly"
               options={[{ v: "semi", l: "Twice a month (1st-15th, 16th-end)" }, { v: "weekly", l: "Weekly (Monday to Sunday)" }]} /></div>
             <p className="text-sm text-slate-600">Fixed monthly gross <b className="text-slate-900">{inr(gross)}</b> <span className="text-slate-400">| Annual {inr(gross * 12)}</span></p>
           </div>
+          {rules && gross > 0 && (
+            <div className="mt-5">
+              <SalaryTable b={breakup({ ...pay, pf: f.pf, esic: f.esic }, rules, payOpts)} r={rules} />
+              <p className="mt-2 text-xs text-slate-500">For a full month, before income tax (TDS).{!rules.ptAuto ? " Professional tax is off in Settings, Payroll options, so it isn't shown." : !branch ? " Choose a branch to include professional tax." : ""}</p>
+              {!f.esic && esiDue(pay, rules, payOpts.m) && <p className="mt-1 text-xs text-amber-700">This pay is within the ESIC limit, but ESIC is off. Tick it unless they are exempt.</p>}
+            </div>
+          )}
         </Card>
         </>}
         </>}

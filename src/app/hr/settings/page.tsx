@@ -6,8 +6,10 @@ import { useSubmit, type Any } from "@/components/hooks";
 import { Icon } from "@/components/icons";
 import { fmtDate } from "@/lib/fmt";
 import { PT_STATES } from "@/lib/ptrules";
+import { SalaryTable, thisMonth } from "@/components/Salary";
+import { breakup, esiDue, payRules, restPct, splitGross } from "@/lib/salary";
 
-const TABS = ["Pay components", "Email", "Payroll options", "Backup"];
+const TABS = ["Salary structure", "Pay components", "Email", "Payroll options", "Backup"];
 
 export default function Page() {
   const [tab, setTab] = useState(TABS[0]);
@@ -16,8 +18,9 @@ export default function Page() {
   const [msg, setMsg] = useState({ err: "", ok: "" });
   const { run, busy } = useSubmit();
   const [c, setC] = useState({ k: "", n: "", t: "e" });
+  const [tryGross, setTryGross] = useState("18000");
 
-  useEffect(() => { api("/api/settings").then(setS).catch((e) => setMsg({ err: e.message, ok: "" })); }, []);
+  useEffect(() => { api<Any>("/api/settings").then((x) => setS({ ...x, salSplit: payRules(x).split, wageRule: payRules(x).wageRule })).catch((e) => setMsg({ err: e.message, ok: "" })); }, []);
   if (!s) return <Msg err={msg.err} />;
 
   const save = (keys: string[], label: string) => run(async () => {
@@ -32,11 +35,57 @@ export default function Page() {
 
   return (
     <>
-      <PageHeader title="Settings" subtitle="Pay components, email, payroll options and data safety. Branches and departments are under Organisation and roles." />
+      <PageHeader title="Settings" subtitle="Salary structure, pay components, email, payroll options and data safety. Branches and departments are under Organisation and roles." />
       <div className="mb-4 flex flex-wrap gap-1 rounded-lg bg-slate-100 p-1">
         {TABS.map((t) => <button key={t} onClick={() => { setTab(t); setMsg({ err: "", ok: "" }); }} className={`rounded-md px-3 py-1.5 text-sm font-medium ${tab === t ? "bg-white text-slate-900 shadow-sm" : "text-slate-500 hover:text-slate-700"}`}>{t}</button>)}
       </div>
       <Msg err={msg.err} ok={msg.ok} />
+
+      {tab === "Salary structure" && (() => {
+        const r = payRules({ ...s, bonusPct: Number(s.bonusPct ?? 8.33), ctcIns: Number(s.ctcIns) || 0 });
+        const split = { basic: Number(r.split.basic) || 0, hra: Number(r.split.hra) || 0, ta: Number(r.split.ta) || 0 }, rest = restPct(split);
+        const pct = (k: "basic" | "hra" | "ta", label: string, hint: string) => <Input label={label} hint={hint} type="number" min={k === "basic" ? 1 : 0} max={100} step="0.01" value={(s.salSplit ?? {})[k] ?? r.split[k]}
+          onChange={(e) => setS({ ...s, salSplit: { ...r.split, ...s.salSplit, [k]: e.target.value } })} />;
+        const parts = splitGross(Number(tryGross) || 0, split), m = thisMonth();
+        const rule = (v: "basic" | "code", title: string, text: string) => (
+          <label className="flex gap-3"><input type="radio" name="wageRule" className="mt-1" checked={r.wageRule === v} onChange={() => setS({ ...s, wageRule: v })} />
+            <span><span className="block text-sm font-medium text-slate-900">{title}</span><span className="block text-xs text-slate-500">{text}</span></span></label>
+        );
+        return (
+          <div className="grid items-start gap-6 xl:grid-cols-2">
+            <Card title="Salary structure" subtitle="Used when you add or import someone by one amount. People already saved keep the amounts they have.">
+              <div className="grid gap-4 sm:grid-cols-3">
+                {pct("basic", "Basic (% of gross)", "Approved sheet: 40")}
+                {pct("hra", "HRA (% of Basic)", "Approved sheet: 40")}
+                {pct("ta", "Travel allowance (% of gross)", "Approved sheet: 22")}
+              </div>
+              <p className={`mt-3 text-sm ${rest < 0 ? "font-medium text-red-600" : "text-slate-600"}`}>{rest < 0 ? "Basic, HRA and travel add up to more than the gross." : `Special allowance is the rest: ${rest}% of gross.`}</p>
+
+              <fieldset className="mt-6 space-y-3 border-t border-slate-100 pt-5">
+                <legend className="sr-only">What PF and ESIC are worked on</legend>
+                <p className="text-sm font-semibold text-slate-900">PF and ESIC are worked on</p>
+                {rule("basic", "Basic for PF, gross for ESIC", "The method of the approved salary sheet.")}
+                {rule("code", "Labour-code wages for both", "The labour code counts at least half of the gross as wages (in force since 21 November 2025). With Basic at 40%, PF is higher and take-home lower, and people with a gross up to about Rs 42,000 come under ESIC.")}
+                <p className="rounded-lg bg-amber-50 px-3 py-2 text-xs text-slate-700">Ask your auditor to confirm in writing which one applies to you. The choice changes new and recalculated payslips, never published ones.</p>
+              </fieldset>
+
+              <div className="mt-6 space-y-3 border-t border-slate-100 pt-5">
+                <p className="text-sm font-semibold text-slate-900">Also show in the CTC</p>
+                <Check label="Gratuity (4.81% of wages)" checked={!!s.ctcGrat} onChange={(e) => setS({ ...s, ctcGrat: e.target.checked })} />
+                <Check label={`Annual bonus (${r.bonusPct}% of Basic; the % is under Payroll options)`} checked={!!s.ctcBonus} onChange={(e) => setS({ ...s, ctcBonus: e.target.checked })} />
+                <div className="max-w-xs"><Input label="Insurance per person (Rs a month)" type="number" min={0} value={s.ctcIns ?? 0} onChange={(e) => setS({ ...s, ctcIns: e.target.value })} /></div>
+                <p className="text-xs text-slate-500">The approved sheet has none of these. They raise the CTC in the salary breakup only: take-home and payslips stay the same, and nothing is paid automatically.</p>
+              </div>
+              <div className="mt-5"><Btn disabled={busy || rest < 0} onClick={() => save(["salSplit", "wageRule", "ctcGrat", "ctcBonus", "ctcIns"], "Salary structure")}>Save salary structure</Btn></div>
+            </Card>
+            <Card title="Try it" subtitle="With the choices on this page, before you save them.">
+              <div className="mb-4 max-w-xs"><Input label="Monthly gross" type="number" min={0} max={10000000} value={tryGross} onChange={(e) => setTryGross(e.target.value)} /></div>
+              {parts.basic > 0 && rest >= 0 && <SalaryTable b={breakup({ ...parts, pf: true, esic: esiDue(parts, r, m) }, { ...r, ptAuto: false }, { m })} r={r} />}
+              <p className="mt-2 text-xs text-slate-500">Before professional tax (it depends on the branch) and income tax.</p>
+            </Card>
+          </div>
+        );
+      })()}
 
       {tab === "Pay components" && (
         <Card title="Custom pay components" subtitle="Extra earnings or deductions such as bonus, incentive, arrears or recoveries. Set each person's monthly amount on their profile, or type a one-off amount on the payslip.">

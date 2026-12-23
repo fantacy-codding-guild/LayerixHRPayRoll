@@ -3,7 +3,7 @@ import { Challan, Company, Payslip, Req, User } from "./models";
 import { fyStartMonth } from "./dates";
 import { loanOutstanding } from "./payroll";
 import { annualTax } from "./tds";
-import { gratuityRates, pfRates, serviceYears, statutoryBonus } from "./statrates";
+import { codeWages, gratuityRates, pfRates, serviceYears, statutoryBonus } from "./statrates";
 import { daysInMonth } from "./payroll";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -75,7 +75,7 @@ export async function buildReport(type: string, m: string, cid: unknown, uids: u
     for (const { s, e } of list) {
       if (!(s.esiE > 0)) continue;
       if (!e.esicNo) warnings.push(`${e.name} (${e.eid}) has no ESIC number`);
-      rows.push([e.esicNo ?? "", e.name, Math.ceil(s.pd), s.gross, 0, e.exited && e.lwd && e.lwd.startsWith(m) ? dmy(e.lwd) : "", n(s.esiE), n(s.esiR)]);
+      rows.push([e.esicNo ?? "", e.name, Math.ceil(s.pd), s.esiW || s.gross, 0, e.exited && e.lwd && e.lwd.startsWith(m) ? dmy(e.lwd) : "", n(s.esiE), n(s.esiR)]);
     }
     return { name: `ESIC_${m}`, headers: ["IP Number", "IP Name", "No of days", "Total monthly wages", "Reason code for zero working days", "Last working day", "Employee contribution", "Employer contribution"], rows, warnings };
   }
@@ -147,14 +147,15 @@ export async function buildReport(type: string, m: string, cid: unknown, uids: u
 
   if (type === "gratuity") {
     const end = `${m}-${String(daysInMonth(m)).padStart(2, "0")}`, r = gratuityRates(m);
-    const emps: A[] = await User.find({ cid, ...(uids ? { _id: { $in: uids } } : {}), role: "emp", del: { $ne: true }, exited: { $ne: true }, basic: { $gt: 0 } }).select("name eid doj basic").lean();
+    const emps: A[] = await User.find({ cid, ...(uids ? { _id: { $in: uids } } : {}), role: "emp", del: { $ne: true }, exited: { $ne: true }, basic: { $gt: 0 } }).select("name eid doj basic hra ta sp").lean();
     const rows: (string | number)[][] = emps.filter((e) => e.doj && e.doj <= end).map((e) => {
       const sv = serviceYears(e.doj, end);
-      const liability = Math.min(r.cap, Math.round((e.basic * r.days * sv.counted) / r.divisor));
-      return [e.eid ?? "", e.name, e.doj, `${sv.years}y ${sv.months}m`, e.basic, liability, Math.round((e.basic * r.provisionPct) / 100), sv.years >= r.minYears ? "Yes" : "Not yet"];
+      const wage = codeWages(e, m, !!co?.pfSp); // as in the full and final settlement and the salary breakup
+      const liability = Math.min(r.cap, Math.round((wage * r.days * sv.counted) / r.divisor));
+      return [e.eid ?? "", e.name, e.doj, `${sv.years}y ${sv.months}m`, wage, liability, Math.round((wage * r.provisionPct) / 100), sv.years >= r.minYears ? "Yes" : "Not yet"];
     });
     if (rows.length) rows.push(["", "TOTAL", "", "", "", rows.reduce((a, x) => a + Number(x[5]), 0), rows.reduce((a, x) => a + Number(x[6]), 0), ""]);
-    return { name: `Gratuity_provision_${m}`, headers: ["Emp ID", "Name", "Joined", "Service", "Basic", "Liability to date", "Monthly provision (4.81%)", "Eligible (5 years)"], rows, warnings: ["For accounts: an actuarial valuation (AS 15 / Ind AS 19) may be required instead of this simple estimate."] };
+    return { name: `Gratuity_provision_${m}`, headers: ["Emp ID", "Name", "Joined", "Service", "Wages", "Liability to date", "Monthly provision (4.81%)", "Eligible (5 years)"], rows, warnings: ["For accounts: an actuarial valuation (AS 15 / Ind AS 19) may be required instead of this simple estimate."] };
   }
 
   if (type === "tds") {

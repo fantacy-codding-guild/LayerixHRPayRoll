@@ -234,6 +234,51 @@ try {
   check("HR removes a document with a reason (kept, marked deleted)", r.status === 200 && (await C("empdocs").findOne({ _id: new ObjectId(offer) }))?.del === true, `${r.status} ${r.j.error ?? ""}`);
   r = await call("hrA", "GET", "/api/documents/overview");
   check("the company overview loads", r.status === 200 && Array.isArray(r.j.rows), `${r.status}`);
+
+  console.log("\n[11] Salary structure: the approved sheet, from one amount to the payslip");
+  r = await call("hrA", "GET", "/api/meta");
+  check("the forms get the approved percentages by default", JSON.stringify(r.j.pay?.split) === '{"basic":40,"hra":40,"ta":22}' && r.j.pay?.wageRule === "basic", JSON.stringify(r.j.pay));
+  check("an employee doesn't get the company's pay rules with the lists", !("pay" in (await call("ka", "GET", "/api/meta")).j));
+  r = await call("hrA", "PUT", "/api/settings", { salSplit: { basic: 60, hra: 50, ta: 20 } });
+  check("percentages above the whole gross are refused", r.status === 400, `${r.status}`);
+  r = await call("ka", "PUT", "/api/settings", { wageRule: "code" });
+  check("an employee can't change the salary structure", r.status === 403, `${r.status}`);
+  const rows = [
+    { _row: 2, name: "Sheet One", email: "s1@e2e.test", eid: "S1", doj: "2025-01-01", gross: "18000" },
+    { _row: 3, name: "Sheet Two", email: "s2@e2e.test", eid: "S2", doj: "2025-01-01", gross: "24,360" },
+    { _row: 4, name: "Own Split", email: "s3@e2e.test", eid: "S3", doj: "2025-01-01", gross: "30000", basic: "20000", hra: "10000" },
+    { _row: 5, name: "Wrong Sum", email: "s4@e2e.test", eid: "S4", doj: "2025-01-01", gross: "30000", basic: "20000" },
+  ];
+  r = await call("hrA", "POST", "/api/employees/import", { dryRun: true, rows });
+  check("import check: a gross that doesn't match its parts is an error, and nothing is saved", r.j.results?.map((x) => x.status).join() === "created,created,created,error" && !(await C("users").findOne({ eid: "S1" })), JSON.stringify(r.j));
+  r = await call("hrA", "POST", "/api/employees/import", { dryRun: false, rows });
+  const saved = async (eid) => { const e = await C("users").findOne({ cid, eid }); return e && [e.basic, e.hra, e.ta, e.sp, e.esic, "gross" in e].join(); };
+  check("a Monthly Gross of Rs 18,000 is saved as the sheet splits it, with ESIC on", (await saved("S1")) === "7200,2880,3960,3960,true,false", `${await saved("S1")} ${JSON.stringify(r.j)}`);
+  check("Rs 24,360 is above the ESIC limit; a person's own split is kept", (await saved("S2")) === "9744,3898,5359,5359,false,false" && (await saved("S3"))?.startsWith("20000,10000,,,"), `${await saved("S2")} | ${await saved("S3")}`);
+  await call("hrA", "POST", "/api/employees/import", { dryRun: false, rows: [{ _row: 2, name: "Own Split", email: "s3@e2e.test", gross: "30000" }, { _row: 3, name: "Sheet Two", email: "s2@e2e.test", gross: "37060" }] });
+  check("importing the same gross again keeps the split; a new gross is split again", (await saved("S3"))?.startsWith("20000,10000,,,") && (await saved("S2"))?.startsWith("14824,5930,8153,8153"), `${await saved("S3")} | ${await saved("S2")}`);
+  r = await call("hrA", "GET", `/api/payroll/check?m=${M}`);
+  check("the check says PF is on a Basic under half of the pay, for those people only", r.j.warnings?.find((w) => w.code === "low-basic")?.people.map((p) => p.eid).sort().join() === "S1,S2", JSON.stringify(r.j.warnings?.map((w) => [w.code, w.people.length])));
+  await call("hrA", "POST", "/api/payroll", { m: M });
+  const s1 = await C("users").findOne({ cid, eid: "S1" }), slip1 = () => C("payslips").findOne({ uid: s1._id, m: M });
+  let p1 = await slip1();
+  check("payslip as on the sheet: PF Rs 864, ESIC Rs 135, take-home Rs 17,001", [p1?.gross, p1?.pfW, p1?.pfE, p1?.esiE, p1?.esiR, p1?.net].join() === "18000,7200,864,135,585,17001", JSON.stringify(p1));
+  r = await call("hrA", "PUT", "/api/settings", { wageRule: "code", ctcGrat: true, ctcBonus: true, ctcIns: 500 });
+  r = await call("hrA", "PUT", `/api/payroll/${p1._id}`, { recalc: true }); // not a sync: that would also count the unmarked days as absent
+  p1 = await slip1();
+  check("labour-code wages: PF Rs 1,080 and ESIC Rs 68, on half of the gross", r.status === 200 && [p1?.pfW, p1?.pfE, p1?.esiW, p1?.esiE, p1?.net].join() === "9000,1080,9000,68,16852", `${r.status} ${JSON.stringify(p1)}`);
+  r = await call("hrA", "GET", `/api/reports?type=esic&m=${M}`);
+  check("the ESIC report shows the wages the payslip used", r.j.rows?.some((x) => x[1] === "Sheet One" && x[3] === 9000 && x[6] === 68), JSON.stringify(r.j.rows));
+  r = await call("hrA", "GET", `/api/employees/${s1._id}/breakup`);
+  check("HR downloads someone's salary breakup", r.status === 200 && r.ct.includes("pdf"), `${r.status} ${r.j.error ?? ""}`);
+  r = await call("ka", "GET", `/api/employees/${P.ka._id}/breakup`);
+  check("an employee downloads their own", r.status === 200 && r.ct.includes("pdf"), `${r.status} ${r.j.error ?? ""}`);
+  r = await call("ka", "GET", `/api/employees/${s1._id}/breakup`);
+  check("... but nobody else's", r.status === 404, `${r.status}`);
+  r = await call("ka", "GET", "/api/me");
+  check("their profile has what its breakup needs", r.j.pay?.ctcIns === 500 && r.j.state === "Karnataka" && r.j.company?.name === "E2E Phase5 Co" && !("adminPct" in r.j.company), JSON.stringify({ ...r.j, slips: 0, user: 0 }));
+  r = await call("hrA", "GET", "/api/employees/import");
+  check("the Excel template downloads", r.status === 200 && r.ct.includes("spreadsheet"), `${r.status} ${r.ct}`);
 } catch (e) {
   fail++;
   console.error("  ERROR", e);

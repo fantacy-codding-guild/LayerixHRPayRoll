@@ -9,6 +9,7 @@ import { branchState, loadCtx } from "./payservice";
 import { holidayDates, isLocked, weeklyOffOf } from "./workflow";
 import { stateOf, ruleFor } from "./ptrules";
 import { todayIST } from "./dates";
+import { esiDue, payRules } from "./salary";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type A = any;
@@ -22,7 +23,7 @@ export async function precheck(cid: unknown, m: string, only: unknown[] | null =
   const inReach = (id: unknown) => !only || only.some((x) => String(x) === String(id));
   const co: A = await Company.findById(cid).lean();
   const monthEnd = `${m}-${String(daysInMonth(m)).padStart(2, "0")}`;
-  const emps: A[] = (await User.find(payrollFilter(cid, m, false)).select("name eid basic doj lwd exited pf uan esic esicNo pan acc ifsc branch branchId gender").lean())
+  const emps: A[] = (await User.find(payrollFilter(cid, m, false)).select("name eid basic hra ta sp doj lwd exited pf uan esic esicNo pan acc ifsc branch branchId gender").lean())
     .filter((e) => (!e.doj || e.doj <= monthEnd) && inReach(e._id));
   const slips: A[] = (await Payslip.find({ cid, m }).select("uid wd lop cl ml net tds pub").lean()).filter((s: A) => inReach(s.uid));
   const slipOf = new Map(slips.map((s) => [String(s.uid), s]));
@@ -43,6 +44,11 @@ export async function precheck(cid: unknown, m: string, only: unknown[] | null =
   add("not-generated", "warn", "Payslip not generated yet", "Press Generate payslips.", paid.filter((e) => !slipOf.has(String(e._id))));
   add("no-bank", "warn", "No bank account or IFSC: salary can't go in the bank file", "Add bank details on the employee's page, or pay them another way.", paid.filter((e) => !e.acc || !e.ifsc), "/hr/employees");
   add("no-uan", "warn", "PF is on but there is no UAN", "Add the UAN, or the PF ECR file will skip them.", paid.filter((e) => e.pf !== false && !e.uan), "/hr/employees");
+  const rules = payRules(co);
+  add("esic-off", "warn", "Pay is within the ESIC limit but ESIC is off", "Tick ESIC on the employee's page, unless they are exempt.", paid.filter((e) => !e.esic && esiDue(e, rules, m)), "/hr/employees");
+  // CA-CONFIRM: the approved salary sheet has Basic at 40% of the gross
+  add("low-basic", "warn", "PF is worked on a Basic that is under half of the pay", "This follows the approved salary sheet. The labour code counts at least half of the pay as wages: ask your auditor which method applies, then choose it under Settings, Salary structure.",
+    rules.wageRule === "basic" ? paid.filter((e) => e.pf !== false && e.basic * 2 < (e.basic || 0) + (e.hra || 0) + (e.ta || 0) + (e.sp || 0)) : [], "/hr/settings");
   add("no-esic", "warn", "ESIC is on but there is no ESIC number", "Add the ESIC IP number.", paid.filter((e) => e.esic && !e.esicNo), "/hr/employees");
   add("no-pan", "warn", "TDS may apply but there is no PAN (a higher rate applies)", "Add the PAN.", paid.filter((e) => !e.pan && ((slipOf.get(String(e._id))?.tds ?? 0) > 0 || co?.tdsAuto)), "/hr/employees");
   add("leaving", "warn", "Leaving this month: plan the full and final settlement", "Settle leave encashment, notice pay, gratuity and recoveries in the final payslip.", paid.filter((e) => e.exited && e.lwd && String(e.lwd).startsWith(m)));

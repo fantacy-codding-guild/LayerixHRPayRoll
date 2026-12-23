@@ -107,7 +107,7 @@ export function cleanEmp(r: Raw): { data?: Record<string, unknown>; error?: stri
   const ifsc = str(r, "ifsc").toUpperCase();
   if (ifsc) RE.ifsc.test(ifsc) ? (d.ifsc = ifsc) : err.push("invalid IFSC");
 
-  for (const k of ["basic", "hra", "ta", "sp"]) {
+  for (const k of ["gross", "basic", "hra", "ta", "sp"]) {
     const n = num(str(r, k));
     if (n === null) err.push(`${k} must be a number`);
     else if (n !== undefined) n > 10000000 ? err.push(`${k} is too large`) : (d[k] = n);

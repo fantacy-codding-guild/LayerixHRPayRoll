@@ -83,16 +83,20 @@ Everything is in `docs/runbooks.md`:
 5. **Settings** (*HR → Settings*):
    - weekly off and holidays;
    - leave types;
-   - salary components;
+   - **salary structure**: how a monthly gross splits into Basic, HRA, travel and special allowance (it starts with
+     the approved sheet: 40%, 40% of Basic, 22%, the rest), and what PF and ESIC are worked on;
+   - extra salary components;
    - automatic PT, TDS and LWF;
    - minimum wage;
    - whether Finance must confirm payroll.
 6. **Add people** (*HR → Employees → Add employee*). Start with **Who is this person?**; the table below shows what
    each choice gives them. Only the name, email, employee ID and joining date are needed at first. PAN and bank account
-   can wait until before their first salary. Each person gets an email to set their password.
+   can wait until before their first salary. Each person gets an email to set their password. For the salary, type one
+   amount (the gross, the take-home or the CTC) and the four parts are worked out. Never type the take-home as Basic.
 7. **Many people at once:** import from Excel (*Employees → Import*). The *Role* column makes someone a team lead,
    department manager or branch manager, and *Reports To* takes their manager's email or employee ID. HR, Finance and
-   MD / Director can't come from a file, because they reach salaries or payments: add those one at a time.
+   MD / Director can't come from a file, because they reach salaries or payments: add those one at a time. For pay, fill
+   *Monthly Gross* only; the template's *Salary calculator* sheet shows the split, deductions and CTC for any amount.
 8. **Optional:**
    - *Document storage*: keep employee files in your own SharePoint, NAS or S3 bucket instead of Layerix storage.
    - *Check-in locations and devices*: GPS check-in sites and biometric machines.
@@ -117,6 +121,28 @@ Everything is in `docs/runbooks.md`:
 - To change someone later, open them under *Employees* and choose again. Nobody can change their own role, salary or
   status, and the company always keeps at least one company HR.
 - **Adding a manager from the Organisation page:** in any *head* or *lead* list choose **+ Add a new person**.
+
+### How a salary is worked out
+
+| Line | Rule (approved salary sheet) |
+|---|---|
+| Basic | 40% of the monthly gross |
+| HRA | 40% of Basic |
+| Travel allowance | 22% of the gross |
+| Special allowance | The rest (22%) |
+| PF, employee and employer | 12% of Basic each, at most Rs 3,000 (Basic counted up to Rs 25,000) |
+| ESIC | Employee 0.75% and employer 3.25% of the gross, when the gross is Rs 21,000 or less; rounded up to the next rupee |
+| PF admin charges | 1% of Basic, paid by the company |
+| Professional tax | From the branch's state, when it is switched on in *Settings → Payroll options* |
+| Take-home | Gross less PF, ESIC and professional tax (and income tax, loans or advances, if any) |
+| CTC | Gross plus the employer's PF, ESIC and admin charges |
+
+- *Settings → Salary structure* changes the percentages, and can add gratuity, annual bonus and insurance to the CTC.
+- **Ask the auditor to confirm one point in writing.** The labour code, in force since 21 November 2025, counts at least
+  half of the pay as wages for PF and ESIC. With Basic at 40% of the gross, that gives a higher PF than the sheet. If it
+  applies to you, choose *Labour-code wages for both* on the same page.
+- Everyone can download their own salary breakup (monthly and annual) from *My profile*; HR downloads it from the
+  employee's page.
 
 ## B2. Every month: payroll
 

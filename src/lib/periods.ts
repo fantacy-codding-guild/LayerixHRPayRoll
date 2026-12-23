@@ -33,7 +33,7 @@ export const periodLabel = (p: { ps?: string; pe?: string }, m: string) =>
   !p.ps || (p.ps.endsWith("-01") && p.pe === iso(+m.slice(0, 4), +m.slice(5, 7), daysInMonth(m))) ? "" : `${+p.ps.slice(8, 10)}-${+(p.pe ?? "").slice(8, 10)}`;
 
 const SUM = ["basic", "hra", "ta", "sp", "gross", "pfE", "esiE", "pfR", "esiR", "adm", "edli", "ptax", "tds", "emi", "adv", "exE", "exD", "net", "ctc",
-  "lwfE", "lwfR", "otAmt", "otHrs", "pd", "cl", "ml", "pfW"] as const;
+  "lwfE", "lwfR", "otAmt", "otHrs", "pd", "cl", "ml", "pfW", "esiW"] as const;
 
 /**
  * One row per person for the month: a person paid weekly or twice a month has several slips, and PF / ESIC / PT / LWF /

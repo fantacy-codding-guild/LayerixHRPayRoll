@@ -21,7 +21,7 @@ export const GET = handler(async (req: Request) => {
   const all = hasCompanyWide(actor, "employee.edit"), roles = hasCompanyWide(actor, "role.manage");
   const cid = u.cid, live = { cid, exited: { $ne: true }, deletedAt: { $exists: false } };
   const [branches, departments, teams, people]: A[] = await Promise.all([
-    Branch.find({ cid, active: true }).select("name isMain head").sort({ isMain: -1, name: 1 }).lean(),
+    Branch.find({ cid, active: true }).select("name isMain head state").sort({ isMain: -1, name: 1 }).lean(),
     Department.find({ cid, active: true }).select("name branchId head").sort({ name: 1 }).lean(),
     Team.find({ cid, active: true }).select("name deptId lead").sort({ name: 1 }).lean(),
     User.find(all ? live : { ...live, role: "emp", ...reachFilter(actor, "employee.edit") }).select("name eid role desig").sort({ name: 1 }).limit(5000).lean(),
@@ -42,7 +42,7 @@ export const GET = handler(async (req: Request) => {
     account = { id: String(x._id), name: x.name, email: x.email, active: !!x.active, position: await positionOf(cid, x) };
   }
   return ok({
-    branches: seenB.map((b: A) => ({ id: String(b._id), name: b.name, isMain: !!b.isMain, head: head(b.head) })),
+    branches: seenB.map((b: A) => ({ id: String(b._id), name: b.name, isMain: !!b.isMain, state: b.state ?? "", head: head(b.head) })),
     departments: seenD.map((d: A) => ({ id: String(d._id), name: d.name, branchId: s(d.branchId), head: head(d.head) })),
     teams: teams.filter((t: A) => ok2.has(String(t.deptId))).map((t: A) => ({ id: String(t._id), name: t.name, deptId: String(t.deptId), head: head(t.lead) })),
     people: people.map((p: A) => ({ id: String(p._id), name: p.name, eid: p.eid ?? "", note: p.role === "emp" ? p.desig ?? "" : "login-only account" })),
