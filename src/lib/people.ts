@@ -1,12 +1,35 @@
 import { User } from "./models";
 import { HttpError } from "./api";
 import { dropSession, type SessionUser } from "./auth";
-import { unitsHeadedBy } from "./org";
+import { targetOf, unitsHeadedBy } from "./org";
+import { can, hasCompanyWide, type Actor } from "./permissions";
 import { audit } from "./audit";
 import { assertHrRemains } from "./position";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type A = any;
+
+const ACCOUNT_LABEL: Record<string, string> = { hr: "HR", fin: "Finance", md: "MD / Director" };
+
+/**
+ * Refuses an email that already has a login, and says what to do instead. `want`: is a new employee or a login-only
+ * account being added? Whose email it is stays hidden from people who may not see that person.
+ */
+export async function assertEmailFree(u: SessionUser, actor: Actor, email: string, want: "employee" | "login") {
+  const x: A = await User.findOne({ email }).select("cid name eid role exited branch branchId dept deptId teamId mgr").lean();
+  if (!x) return;
+  if (String(x.cid) !== String(u.cid)) throw new HttpError(409, "This email already has an account. Use a different email.");
+  if (x.role === "emp") {
+    if (!can(actor, "employee.view", targetOf(x))) throw new HttpError(409, "This email already has an account. Use a different email, or ask company HR.");
+    throw new HttpError(409, `${x.name}${x.eid ? ` (${x.eid})` : ""} is already an employee with this email${x.exited ? ", marked as left" : ""}. Open their page to ${x.exited ? "bring them back" : "change their details or role"}.`, { href: `/hr/employees/${x._id}`, label: "Open their page" });
+  }
+  if (!hasCompanyWide(actor, "role.manage")) throw new HttpError(409, "This email already has a login. Ask company HR to add the employee details to it.");
+  const admins = { href: "/hr/users", label: "Open Admin accounts" };
+  if (String(x._id) === String(u._id)) throw new HttpError(409, "This is your own login. Because the details include your salary, someone else in HR must add them: they sign in, open Admin accounts and choose Add employee details next to your name. If you are the only HR, add a second HR login first.", admins);
+  const whose = `This email is already the ${ACCOUNT_LABEL[x.role] ?? "admin"} login of ${x.name}.`;
+  if (want === "login") throw new HttpError(409, whose, admins);
+  throw new HttpError(409, `${whose} They don't need a second one: add the employee details to the login they have. What you typed here is kept.`, { href: `/hr/employees/new?account=${x._id}`, label: "Use this login" });
+}
 
 /** DELETE bodies are optional JSON: `{ reason }`. */
 export async function deleteReason(req: Request) {

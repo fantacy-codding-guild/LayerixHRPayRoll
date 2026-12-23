@@ -235,6 +235,17 @@ try {
   check("role changes are in the audit log", (await C("audits").countDocuments({ cid, a: "position" })) >= 8, String(await C("audits").countDocuments({ cid, a: "position" })));
 
   console.log("\n[9] An HR login becomes an employee, and the company always keeps an HR");
+  const again = (by, email, o = {}) => call(by, "POST", "/api/employees", { name: "Same Email", email, eid: "SE1", doj: "2025-01-01", branch: "Pune", ...o });
+  r = await again(S.hr, S.hr2.email);
+  check("adding someone whose email is an HR login says so and leads to that login", r.status === 409 && /HR login of Second HR/.test(r.j.error) && r.j.go?.href === `/hr/employees/new?account=${S.hr2._id}`, JSON.stringify(r.j));
+  r = await again(S.hr, S.hr.email);
+  check("your own login: someone else in HR must do it", r.status === 409 && /your own login/.test(r.j.error) && r.j.go?.href === "/hr/users", JSON.stringify(r.j));
+  r = await again(S.hr, "acct@roles-e2e.test");
+  check("an existing employee's email leads to their page", r.status === 409 && /Acct Pune/.test(r.j.error) && r.j.go?.href === `/hr/employees/${P.acct._id}`, JSON.stringify(r.j));
+  const hid = [await again(P.branchHr, S.hr2.email), await again(P.branchHr, "techdelhi@roles-e2e.test")];
+  check("a branch HR isn't told whose email it is outside their branch", hid.every((x) => x.status === 409 && !x.j.go && !/Second HR|Tech Delhi/.test(x.j.error)), JSON.stringify(hid.map((x) => x.j)));
+  r = await call(S.hr, "POST", "/api/users", { name: "Same Email", email: S.hr2.email, role: "md" });
+  check("the same for a login-only account, and nobody was created", r.status === 409 && r.j.go?.href === "/hr/users" && !(await C("users").findOne({ name: "Same Email" })), JSON.stringify(r.j));
   r = await call(S.hr, "GET", `/api/org/options?account=${S.hr2._id}`);
   check("the form starts from the account's name and role", r.j.account?.name === "Second HR" && r.j.account.position.kind === "hr", JSON.stringify(r.j.account));
   r = await call(S.hr, "POST", "/api/employees", { from: String(S.hr2._id), name: "Second HR", email: S.hr2.email, eid: "HR2", doj: "2025-01-01", branch: "Pune", basic: 30000, ...pos("branch_manager", { branchIds: [B.Pune] }) });

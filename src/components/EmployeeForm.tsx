@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { FormEvent, ReactNode, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { api } from "@/lib/client";
+import { api, type GoLink } from "@/lib/client";
 import { Avatar, Badge, Btn, Card, Check, Input, Msg, PageHeader, btnCls, inputCls } from "./ui";
 import { useApi, useSubmit, type Any } from "./hooks";
 import { fmtDate, inr } from "@/lib/fmt";
@@ -54,6 +54,7 @@ export default function EmployeeForm({ id, account, base = "/hr/employees" }: { 
   const [extras, setExtras] = useState<Record<string, string>>({});
   const [meta, setMeta] = useState({ active: false, exited: false, lwd: "" });
   const [err, setErr] = useState("");
+  const [go, setGo] = useState<GoLink | null>(null); // a page that solves the error, offered as a button
   const [ok, setOk] = useState("");
   const { run, busy } = useSubmit();
   const [lwd, setLwd] = useState(today());
@@ -90,6 +91,7 @@ export default function EmployeeForm({ id, account, base = "/hr/employees" }: { 
     setPos({ kind: from.position.kind, branchIds: from.position.heads, deptId: null, teamId: null });
     setWas(from.position);
     setMeta((x) => ({ ...x, active: from.active }));
+    setErr(""); setGo(null);
     /* eslint-enable react-hooks/set-state-in-effect */
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once per account, not on every reload of the lists
   }, [from?.id]);
@@ -144,17 +146,18 @@ export default function EmployeeForm({ id, account, base = "/hr/employees" }: { 
   const auto = pos.kind === "employee" ? above?.name : undefined;
   const managers = (o?.people ?? []).filter((x) => x.id !== me).map((x) => ({ v: x.id, l: `${x.name}${x.eid ? ` (${x.eid})` : ""}${x.note ? `, ${x.note}` : ""}` }));
 
+  const failed = (x: unknown) => { setErr((x as Error).message); setGo((x as { go?: GoLink }).go ?? null); window.scrollTo({ top: 0, behavior: "smooth" }); };
   const save = (e: FormEvent) => {
     e.preventDefault();
     return run(async () => {
-      setErr(""); setOk("");
+      setErr(""); setOk(""); setGo(null);
       if (info.unit === "branches" && !pos.branchIds.length) return setErr(`Choose the branch for the ${info.label.toLowerCase()}.`);
       if (loginOnly) {
         try {
           const j = await api<Any>("/api/users", "POST", { name: f.name, email: f.email, role: ACCOUNT_ROLE[pos.kind as keyof typeof ACCOUNT_ROLE] });
           if (!j.emailed) alert("Account added. No invite email was sent (email is off or not configured), so ask them to use First time login.");
           r.push("/hr/users");
-        } catch (x) { setErr((x as Error).message); window.scrollTo({ top: 0, behavior: "smooth" }); }
+        } catch (x) { failed(x); }
         return;
       }
       const position = can.roles || (!id && o?.can.roles) ? (id && same(pos, was) ? undefined : pos) : undefined; // unchanged = leave their access alone
@@ -163,7 +166,7 @@ export default function EmployeeForm({ id, account, base = "/hr/employees" }: { 
         if (id) await api(`/api/employees/${id}`, "PUT", { ...body, exited: meta.exited });
         else { const j = await api<Any>("/api/employees", "POST", body); if (!j.emailed) alert("Saved. No invite email was sent (email is off or not configured), so ask them to use First time login."); }
         r.push(base);
-      } catch (x) { setErr((x as Error).message); window.scrollTo({ top: 0, behavior: "smooth" }); }
+      } catch (x) { failed(x); }
     });
   };
 
@@ -186,6 +189,7 @@ export default function EmployeeForm({ id, account, base = "/hr/employees" }: { 
       <PageHeader title={id ? f.name || "Edit employee" : "Add employee"} subtitle={id ? "Their role, details, salary and status." : account ? "The same login, now with their own payslips, leave and attendance." : "Say who they are first. The email you enter is their login."}
         actions={<Link href={base} className={btnCls("sec")}>Back to employees</Link>} />
       <Msg err={err || optErr} ok={ok} />
+      {err && go && <Link href={go.href} className={btnCls("pri", "mb-4")}>{go.label}</Link>}
       <form onSubmit={save} className="space-y-6">
         <fieldset disabled={!can.edit} className="space-y-6">
         <Card title="Who is this person?" subtitle="This decides what they manage and what they can see. You can change it later.">

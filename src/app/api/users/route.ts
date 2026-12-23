@@ -1,10 +1,12 @@
 import { db } from "@/lib/db";
 import { Role, User, UserRole, SAFE } from "@/lib/models";
-import { handler, body, ok, HttpError } from "@/lib/api";
+import { handler, body, ok } from "@/lib/api";
 import { staffZ } from "@/lib/validate";
 import { requireHrAdmin } from "@/lib/auth";
 import { audit } from "@/lib/audit";
 import { sendInvite } from "@/lib/invite";
+import { loadActor } from "@/lib/org";
+import { assertEmailFree } from "@/lib/people";
 import { ensureOrgV2 } from "@/lib/orgauto";
 import { positionReader, syncAccountRole } from "@/lib/position";
 import { positionInfo } from "@/lib/positionkinds";
@@ -35,7 +37,7 @@ export const POST = handler(async (req: Request) => {
   const d = await body(req, staffZ);
   await db();
   await ensureOrgV2(u);
-  if (await User.exists({ email: d.email })) throw new HttpError(409, "Email already registered");
+  await assertEmailFree(u, await loadActor(u), d.email, "login");
   const x = await User.create({ ...d, cid: u.cid, active: false });
   if (d.role === "fin") await syncAccountRole(u, x);
   await audit(u, "create", "admin account", d.email, `Added ${d.role.toUpperCase()} account ${d.name}`);

@@ -6,6 +6,7 @@ import { assertMgrInReach, placeIn, reachFilter, requirePerm, targetOf } from "@
 import { can, hasCompanyWide } from "@/lib/permissions";
 import { audit } from "@/lib/audit";
 import { sendInvite } from "@/lib/invite";
+import { assertEmailFree } from "@/lib/people";
 import { ensureOrgV2 } from "@/lib/orgauto";
 import { assertHrRemains, assertMaySetPosition, checkPosition, positionOf, setPosition } from "@/lib/position";
 import type { Position } from "@/lib/positionkinds";
@@ -65,6 +66,7 @@ export const POST = handler(async (req: Request) => {
   await assertMgrInReach(actor, u.cid, d.mgr);
   await checkPosition(u.cid, pos);
   if (!hasCompanyWide(actor, "role.manage")) delete d.seeSal; // seeing team pay is role management
+  if (!from) await assertEmailFree(u, actor, d.email, "employee");
   if (await User.exists({ cid: u.cid, role: "emp", eid: d.eid })) throw new HttpError(409, "Employee ID already exists");
   if (d.mgr && !(await User.exists({ _id: d.mgr, cid: u.cid, exited: { $ne: true }, deletedAt: { $exists: false } }))) throw new HttpError(400, "The selected manager was not found");
 
@@ -87,7 +89,6 @@ export const POST = handler(async (req: Request) => {
     await audit(u, "convert", "employee", e._id, `${e.name}: login-only account became an employee (${d.eid})`);
     return ok({ id: String(e._id), emailed: true }); // they already have a login
   }
-  if (await User.exists({ email: d.email })) throw new HttpError(409, "This email already has an account. For an HR, Finance or owner account, open Admin accounts and choose Add employee details.");
   e = await User.create({ ...data, active: false });
   await audit(u, "create", "employee", e._id, `Added ${d.name} (${d.eid})`);
   if (pos.kind !== "employee") await setPosition(u, actor, e, pos);

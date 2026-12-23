@@ -2,8 +2,9 @@ import { NextResponse } from "next/server";
 import { reportError } from "./monitor";
 import { ZodType } from "zod";
 
+// `go` = a page that solves the problem, shown as a button under the message
 export class HttpError extends Error {
-  constructor(public status: number, msg: string) {
+  constructor(public status: number, msg: string, public go?: { href: string; label: string }) {
     super(msg);
   }
 }
@@ -14,7 +15,7 @@ export function handler<A extends unknown[]>(fn: (...a: A) => Promise<Response>)
       return await fn(...a);
     } catch (e) {
       const err = e as { status?: number; code?: number; name?: string };
-      if (e instanceof HttpError) return NextResponse.json({ error: e.message }, { status: e.status });
+      if (e instanceof HttpError) return NextResponse.json({ error: e.message, go: e.go }, { status: e.status });
       if (err.code === 11000) {
         const keys = Object.keys((e as { keyPattern?: object }).keyPattern ?? {});
         return NextResponse.json({ error: keys.includes("email") ? "Email already registered" : "This record already exists" }, { status: 409 });
