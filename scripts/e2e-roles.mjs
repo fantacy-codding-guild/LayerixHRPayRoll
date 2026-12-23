@@ -199,6 +199,16 @@ try {
   check("HR can't change their own role", r.status === 403, `${r.status} ${r.j.error}`);
   r = await call(P.hrEmp, "PUT", `/api/employees/${P.hrEmp._id}`, await form("hrEmp", { basic: 99000 }));
   check("HR can't raise their own salary", r.status === 403 && (await doc("hrEmp")).basic === 20000, `${r.status} ${r.j.error}`);
+  for (const [what, o] of [["stop their own PF", { pf: false }], ["start their own ESIC", { esic: true }]]) {
+    r = await call(P.hrEmp, "PUT", `/api/employees/${P.hrEmp._id}`, await form("hrEmp", o));
+    check(`... or ${what}`, r.status === 403 && /own pay/.test(r.j.error ?? ""), `${r.status} ${r.j.error}`);
+  }
+  r = await call(P.hrEmp, "POST", "/api/employees/import", { dryRun: false, rows: [{ _row: 2, name: "HR Employee", email: "hremp@roles-e2e.test", pf: "No" }] });
+  check("... by import either", /your own row/.test(r.j.results?.[0]?.msg ?? "") && (await doc("hrEmp")).pf !== false, JSON.stringify(r.j));
+  await C("users").updateOne({ _id: new ObjectId(P.hrEmp._id) }, { $set: { pf: false } });
+  r = await call(P.hrEmp, "POST", "/api/employees/import", { dryRun: false, rows: [{ _row: 2, name: "HR Employee", email: "hremp@roles-e2e.test" }] });
+  check("a blank PF column leaves it as it is", r.j.results?.[0]?.status === "updated" && (await doc("hrEmp")).pf === false, JSON.stringify(r.j));
+  await C("users").updateOne({ _id: new ObjectId(P.hrEmp._id) }, { $set: { pf: true } });
   const ownRow = { _row: 2, name: "HR Employee", email: "hremp@roles-e2e.test" };
   for (const dryRun of [true, false]) {
     r = await call(P.hrEmp, "POST", "/api/employees/import", { dryRun, rows: [{ ...ownRow, basic: 99000 }] });

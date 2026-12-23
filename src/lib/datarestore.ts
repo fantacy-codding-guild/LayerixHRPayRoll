@@ -15,7 +15,9 @@
  *   - the person restoring always keeps their own account;
  *   - only someone who may manage roles company-wide can restore (lib/dataexport.ts requireBackupAccess);
  *   - every record is checked against its schema, and fields the schema doesn't know are dropped;
- *   - the restorer's own role, status, role assignments, pay and bank details are never taken from the file;
+ *   - the restorer's own role, status, role assignments, pay and bank details are never taken from the file, and their
+ *     own payslips, requests, salary revisions and settlement stay as they are now: the file only adds settled history
+ *     (lib/ownpay.ts ownHistory), so a restore can't be used to approve or raise your own pay;
  *   - audit rows are never deleted: the backup's are added marked imp (imported), and the restore itself is audited;
  *   - PAN and bank numbers must be readable in the file (as the export writes them) or sealed with this company's own
  *     key; anything else that looks encrypted is dropped, so the restore can't be used to decrypt foreign values.
@@ -25,10 +27,11 @@
  *     new approval;
  *   - payments in flight can't skip a second person: a payment or batch from the file that isn't exactly as it is here
  *     now is put on hold (payments) or cancelled (open batches), so it is checked, batched and released again. Paid
- *     and cancelled history is restored as it was;
+ *     and cancelled history is restored as it was. An approved claim or published payslip that ends up without a
+ *     payment record gets one that is on hold;
  *   - this company's data key is never replaced.
  */
-import { OWN_PAY } from "./ownpay";
+import { OWN_PAY, OWN_ROWS, ownHistory } from "./ownpay";
 import mongoose from "mongoose";
 import { randomBytes } from "node:crypto";
 import { Readable } from "node:stream";
@@ -38,6 +41,7 @@ import { dec, enc, keyOf } from "./crypto";
 import { audit } from "./audit";
 import { dropCompanySessions, type SessionUser } from "./auth";
 import { dropGrants } from "./org";
+import { heldRows, syncCompany } from "./payables";
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type A = any;
@@ -103,6 +107,7 @@ export async function stageFilePart(u: SessionUser, rid: string, f: { id: string
 /** users: forget sign-in fields, keep PAN / bank encrypted with this company's key. */
 function cleanUser(d: A, cid: unknown) {
   for (const k of LOGIN) delete d[k];
+  if (typeof d.email === "string") d.email = d.email.trim().toLowerCase(); // as the app stores it, so people are matched by email
   for (const k of SECRET) {
     const v = d[k];
     if (typeof v !== "string" || !v) continue;
@@ -167,11 +172,19 @@ export async function finishRestore(u: SessionUser, rid: string) {
   }
   if (!byCol.get("companies")?.length && !byCol.get("users")?.length) throw new HttpError(400, "The backup has no company or people in it. Nothing was changed.");
 
+  await syncCompany(cid, true); // what is really approved here has its payment record before the file is applied
   const counts: Record<string, { added: number; removed?: number; skipped?: number }> = {};
+  let own = 0; // records about the restorer in the file that were not used
   const session = await mongoose.startSession();
   try {
     await session.withTransaction(async () => {
       for (const k of Object.keys(counts)) delete counts[k]; // a retried transaction starts its counts again
+      own = 0;
+      // the restorer: their record here, and the id they will have afterwards (in "replace", the file's record for their email wins)
+      const me: A = await D().collection("users").findOne({ _id: new ObjectId(String(u._id)), cid }, { session });
+      const inFile = (byCol.get("users") ?? []).filter((d) => String(d._id) === String(u._id) || (!!me && d.email === me.email));
+      const mine = new Set([String(u._id), ...inFile.map((d) => String(d._id))]);
+      const myId = mode === "replace" && inFile.length && !inFile.some((d) => String(d._id) === String(u._id)) ? inFile[0]._id : new ObjectId(String(u._id));
       for (const col of allowed) {
         const c = D().collection(col);
         const docs = byCol.get(col) ?? [];
@@ -211,16 +224,21 @@ export async function finishRestore(u: SessionUser, rid: string) {
         }
         if (col === "users") {
           // the restorer's own role, status, pay and bank details always stay as they are now
-          const me: A = await c.findOne({ _id: new ObjectId(String(u._id)), cid }, { session });
-          if (me) for (const d of docs) if (String(d._id) === String(me._id) || d.email === me.email) for (const k of OWN) { if (me[k] === undefined) delete d[k]; else d[k] = me[k]; }
+          if (me) for (const d of inFile) for (const k of OWN) { if (me[k] === undefined) delete d[k]; else d[k] = me[k]; }
         }
-        if (col === "userroles") {
-          // and so do their role assignments: the file's are ignored, the current ones are kept
-          const mine = String(u._id);
-          const rest = docs.filter((d) => String(d.uid) !== mine);
-          const keep = mode === "replace" ? await c.find({ cid, uid: new ObjectId(mine) }, { session }).toArray() : [];
+        if (OWN_ROWS.includes(col)) {
+          // and so do their role assignments, payslips, requests, revisions and settlement: the current ones are kept,
+          // and the file only adds settled history
+          const here: A[] = await c.find({ cid, uid: new ObjectId(String(u._id)) }, { session }).toArray();
+          const ids = new Set(here.map((d) => String(d._id)));
+          const period = (d: A) => `${d.m}|${d.ps ?? ""}`, paidFor = new Set(here.map(period)); // one payslip per person per period
+          const fresh = docs.filter((d) => !ids.has(String(d._id)));
+          const about = fresh.filter((d) => mine.has(String(d.uid)));
+          const past = about.filter((d) => !(col === "payslips" && paidFor.has(period(d))) && ownHistory(col, d));
+          own += about.length - past.length;
+          const next = [...fresh.filter((d) => !mine.has(String(d.uid))), ...past.map((d) => ({ ...d, uid: myId })), ...(mode === "replace" ? here.map((d) => ({ ...d, uid: myId })) : [])];
           docs.length = 0;
-          docs.push(...rest.filter((d) => !keep.some((k: A) => String(k._id) === String(d._id))), ...keep);
+          for (const d of next) docs.push(d);
         }
         if (col === "audits" || mode === "merge") {
           // add what isn't there yet (by id); audit rows are never removed
@@ -251,6 +269,9 @@ export async function finishRestore(u: SessionUser, rid: string) {
         if (docs.length) await c.insertMany(docs, { session });
         counts[col] = { added: docs.length, removed: del.deletedCount };
       }
+      // approved or published in the file, but with no payment record: on hold, like every payment that came from a file
+      const held = await heldRows(cid, RESTORED, u, session);
+      if (held.length) await D().collection("payables").insertMany(held, { session });
     });
   } catch (e) {
     if (e instanceof HttpError) throw e;
@@ -285,6 +306,6 @@ export async function finishRestore(u: SessionUser, rid: string) {
   dropCompanySessions(cid);
   const people = counts.users?.added ?? 0;
   await audit(u, "restore", "company", cid,
-    `Backup restored (${mode === "replace" ? "replace everything" : "add missing only"})${m.source?.exportedAt ? ` from ${String(m.source.exportedAt).slice(0, 10)}` : ""}: ${people} people${m.files ? `, ${filesAdded} files` : ""}`);
-  return { mode, counts, files: m.files ? { added: filesAdded, skipped: filesSkipped } : null };
+    `Backup restored (${mode === "replace" ? "replace everything" : "add missing only"})${m.source?.exportedAt ? ` from ${String(m.source.exportedAt).slice(0, 10)}` : ""}: ${people} people${m.files ? `, ${filesAdded} files` : ""}${own ? `. ${own} record(s) about ${u.name} in the file were not used` : ""}`);
+  return { mode, counts, files: m.files ? { added: filesAdded, skipped: filesSkipped } : null, own };
 }

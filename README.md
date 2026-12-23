@@ -117,6 +117,7 @@ Under HR → Company details → *Your data* (company-wide HR admin with the ful
 - **Download full backup**: every record of the company as one gzipped JSON file, with PAN and bank numbers readable. Tick *Include documents and receipts* to add the files kept in Layerix storage. Logins (passwords, two-step keys) and storage passwords are never in a backup.
 - **Restore a backup**: choose the file, then either *Add missing only* (records not here yet are added; nothing is changed) or *Replace everything* (the company's records become the backup's; a copy of the current data is downloaded first; type REPLACE to confirm). Files in the backup can be restored too.
   The browser sends the file in pieces (Vercel takes about 4.5 MB per request); nothing changes until the last piece, and records are applied in one transaction. People who exist keep their sign-in; others use *First time login*. Audit rows are never removed, and the company keeps its data key.
+  The person restoring keeps their own role, pay, bank details, payslips, requests and settlement as they are now; about them, the file only adds settled history (paid payslips, closed requests). Approved claims or published payslips without a payment record come back on hold.
 
 ## Running it in production
 

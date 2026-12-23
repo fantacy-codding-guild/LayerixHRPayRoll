@@ -58,6 +58,19 @@ export async function payableForReq(r: A, by?: Who | null) {
   catch (e) { if (!isDup(e)) throw e; } // two callers at once: the other one made it
 }
 
+/** On-hold ledger rows for approved claims and published, unpaid payslips that have no row yet (after a restore). Not saved here. */
+export async function heldRows(cid: unknown, why: string, by: Who, session: mongoose.ClientSession) {
+  const have = new Set((await Payable.find({ cid }).select("source sourceId").session(session).lean()).map((p: A) => `${p.source}:${p.sourceId}`));
+  const reqs: A[] = await Req.find({ cid, ty: { $in: PAYABLE_TYPES }, st: "approved" }).session(session).lean();
+  const slips: A[] = await Payslip.find({ cid, pub: true, paid: { $ne: true }, net: { $gt: 0 } }).select("uid m net payDate").session(session).lean();
+  const today = todayIST(), at = new Date();
+  return [
+    ...reqs.map((r) => ({ uid: r.uid, source: SOURCE[r.ty], sourceId: r._id, amount: payAmount(r), label: payDetail(r), dueDate: today })),
+    ...slips.map((s) => ({ uid: s.uid, source: "salary", sourceId: s._id, amount: s.net, month: s.m, label: `Salary ${monthLabel(s.m)}`, dueDate: s.payDate })),
+  ].filter((p) => p.amount > 0 && !have.has(`${p.source}:${p.sourceId}`))
+    .map((p) => ({ ...p, cid, status: "held", holdReason: why, approvedOn: today, createdBy: by._id, hist: [entry("held", by, why)], createdAt: at, updatedAt: at, __v: 0 }));
+}
+
 /** Called by the approval engine when a request reaches its final approval. Never fails the approval itself. */
 export async function onApproved(r: A, by: Who) {
   try { await payableForReq(r, by); } catch (e) { console.error("[payables] could not add approved request", String(r._id), (e as Error).message); }

@@ -7,7 +7,7 @@ import { Btn, Card, Msg, inputCls } from "./ui";
 type A = any;
 type BackupFile = { _id: string; filename?: string; metadata?: Record<string, unknown>; data: string };
 type Backup = { format: string; exportedAt?: string; meta?: { company?: string; by?: string }; collections: Record<string, A[]>; files?: BackupFile[] };
-type Result = { mode: string; counts: Record<string, { added: number; removed?: number; skipped?: number }>; files: { added: number; skipped: number } | null };
+type Result = { mode: string; counts: Record<string, { added: number; removed?: number; skipped?: number }>; files: { added: number; skipped: number } | null; own?: number };
 
 const BATCH = 1_500_000; // characters of JSON per request: well under Vercel's 4.5 MB request limit
 const PART = 2_000_000; // base64 characters per file part (a multiple of 4, so every part decodes on its own)
@@ -143,7 +143,7 @@ export function DataCard() {
                 </label>
                 <label className="flex items-start gap-2">
                   <input type="radio" className="mt-1" checked={mode === "replace"} onChange={() => setMode("replace")} />
-                  <span><b>Replace everything.</b> The company&apos;s records become exactly the backup&apos;s; anything added since is removed. A copy of the current data is downloaded to your computer first. The audit log is kept.</span>
+                  <span><b>Replace everything.</b> The company&apos;s records become exactly the backup&apos;s; anything added since is removed. Your own role, pay, payslips and claims stay as they are now. A copy of the current data is downloaded to your computer first. The audit log is kept.</span>
                 </label>
               </fieldset>
               {!!b.files?.length && (
@@ -170,6 +170,7 @@ export function DataCard() {
             <div className="mt-4 rounded-lg border border-accent-100 bg-accent-50 p-3 text-sm text-slate-700">
               <p className="font-medium">Restore finished ({result.mode === "replace" ? "replace everything" : "add missing only"})</p>
               <p className="mt-1">{SHOW.filter(([c]) => result.counts[c]?.added).map(([c, l]) => `${result.counts[c].added} ${l}`).join(" · ") || "No new records"}{result.files ? ` · ${result.files.added} files added` : ""}</p>
+              {!!result.own && <p className="mt-1">{result.own} {result.own === 1 ? "record" : "records"} about you in the file {result.own === 1 ? "was" : "were"} not used: nobody can restore their own pay, claims or role.</p>}
             </div>
           )}
         </div>
